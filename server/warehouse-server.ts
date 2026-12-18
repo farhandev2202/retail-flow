@@ -3,6 +3,7 @@ import {readFile,stat} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {timingSafeEqual} from 'node:crypto';
 import {isIPv4} from 'node:net';
+import {submitRealization} from './realization-api.ts';
 import {createWorkspaceStore} from './workspace.ts';
 import {projectWarehouseOrders,postWarehouseReceipt,projectWarehouseHistory,postWarehouseCorrection} from './warehouse-api.ts';
 import {readRetailMaster} from './retail-read.ts';
@@ -31,19 +32,42 @@ export function createWarehouseServer(options:{host:string;port:number;key:strin
   const path=(req.url??'').split('?')[0];
   try{
    if(path.startsWith('/api/')){
-    if(path!=='/api/warehouse/queue'&&path!=='/api/warehouse/receipt'&&path!=='/api/warehouse/history'&&path!=='/api/warehouse/correction'){json(404,{error:'Endpoint tidak tersedia.'});return;}
+    if(path!=='/api/warehouse/queue'&&path!=='/api/warehouse/receipt'&&path!=='/api/warehouse/history'&&path!=='/api/warehouse/correction'&&path!=='/api/warehouse/realization'&&path!=='/api/warehouse/realization-catalog'){json(404,{error:'Endpoint tidak tersedia.'});return;}
     if(!matchKey(req.headers.authorization)){json(401,{error:'Kunci akses gudang tidak valid.'});return;}
+
+    if(req.method==='GET'&&path==='/api/warehouse/realization'){
+     const w=db.read();
+     const orders=(w.state?.orders??[]).filter(o=>o.realizations?.length||o.status==='sent'&&!o.receivingLog&&!o.receipts?.length&&!o.invoices?.length&&!o.corrections?.length&&!o.replacementReturns?.length&&!o.items.some(i=>i.receivedGoodQty||i.damagedQty)).map(o=>({
+      ...projectWarehouseOrders([{...o,status:'sent',realizations:undefined}],[])[0],
+      status:o.status,
+      realizations:o.realizations
+     }));
+     json(200,{revision:w.revision,orders});return;
+    }
+    if(req.method==='GET'&&path==='/api/warehouse/realization-catalog'){
+     const query=(new URL(req.url??'','http://'+allowedHost).searchParams.get('q')??'').trim().toLowerCase();
+     if(!query||query.length>120){json(400,{error:'Masukkan SKU, barcode atau nama barang.'});return;}
+     const master=await readRetailMaster();
+     const products=liveCatalog(master.rows,master.at).products;
+     const exact=products.filter(p=>p.sku.toLowerCase()===query||p.barcode.toLowerCase()===query||p.purchaseUnits?.some(u=>u.barcode?.toLowerCase()===query));
+     const matches=exact.length?exact:products.filter(p=>p.name.toLowerCase().includes(query));
+     json(200,{products:matches.slice(0,30).map(p=>({id:p.id,sku:p.sku,barcode:p.barcode,name:p.name,unit:p.unit,stock:p.stock,purchaseUnits:p.purchaseUnits})),total:matches.length});return;
+    }
     if(req.method==='GET'&&path==='/api/warehouse/queue'){
      let products:ReturnType<typeof liveCatalog>['products']=[],warning='';
      try{const master=await readRetailMaster();products=liveCatalog(master.rows,master.at).products;}catch{warning='Master MySQL tidak tersedia. Gunakan barcode/SKU snapshot PO.';}
      const w=db.read();json(200,{revision:w.revision,orders:projectWarehouseOrders(w.state?.orders??[],products),brand:companyBrand(resolveCompanyProfile(w.state??{orders:[]})),warning});return;
     }
     if(req.method==='GET'&&path==='/api/warehouse/history'){const w=db.read();json(200,{revision:w.revision,orders:projectWarehouseHistory(w.state?.orders??[]),brand:companyBrand(resolveCompanyProfile(w.state??{orders:[]}))});return;}
-    if(req.method==='POST'&&(path==='/api/warehouse/receipt'||path==='/api/warehouse/correction')){
+    if(req.method==='POST'&&(path==='/api/warehouse/receipt'||path==='/api/warehouse/correction'||path==='/api/warehouse/realization')){
      if(req.headers.origin!=='http://'+allowedHost||String(req.headers['content-type']).split(';')[0].trim().toLowerCase()!=='application/json'){json(403,{error:'Permintaan tidak diizinkan.'});return;}
      const chunks:Buffer[]=[];let length=0;
      for await(const chunk of req){const part=Buffer.from(chunk);length+=part.length;if(length>1024*1024){json(413,{error:'Data terlalu besar.'});return;}chunks.push(part);}
      const data=JSON.parse(Buffer.concat(chunks).toString('utf8'));
+     if(path==='/api/warehouse/realization'){
+      const master=await readRetailMaster();
+      json(200,submitRealization(db,data,liveCatalog(master.rows,master.at).products));return;
+     }
      json(200,path==='/api/warehouse/correction'?postWarehouseCorrection(db,data):postWarehouseReceipt(db,data));return;
     }
     json(405,{error:'Metode tidak didukung.'});return;
@@ -60,7 +84,7 @@ export function createWarehouseServer(options:{host:string;port:number;key:strin
   }catch(error){
    if(res.headersSent){res.end();return;}
    const msg=error instanceof Error?error.message:'Operasi gagal.';
-   if(path==='/api/warehouse/receipt'||path==='/api/warehouse/correction')json(msg.includes('Konflik versi')?409:400,{error:msg});
+   if(path==='/api/warehouse/receipt'||path==='/api/warehouse/correction'||path==='/api/warehouse/realization')json(msg.includes('Konflik versi')?409:400,{error:msg});
    else json(404,{error:'Data atau halaman tidak tersedia.'});
   }
  });

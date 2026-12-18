@@ -8,7 +8,7 @@ const damaged = (i:POItem) => i.damagedQty ?? 0;
 export {remainingBaseQuantity} from './units.ts';
 export const remainingQuantity = (i:POItem) => baseToOrderQuantity(i,remainingBaseQuantity(i));
 export const isOpenReceipt = (o:PurchaseOrder) => o.status==='sent'||o.status==='partial';
-export const canCancelOrder = (o:PurchaseOrder) => (o.status==='draft'||o.status==='sent')&&!o.receivingLog&&!o.items.some(i=>good(i)>0||damaged(i)>0);
+export const canCancelOrder = (o:PurchaseOrder) => (o.status==='draft'||o.status==='sent')&&!o.realizations?.length&&!o.receivingLog&&!o.items.some(i=>good(i)>0||damaged(i)>0);
 const receiptStatus = (items:POItem[]) => items.some(i=>remainingQuantity(i)>0) ? 'partial' as const : items.some(i=>damaged(i)>0) ? 'discrepancy' as const : 'completed' as const;
 export function applyReceipt(order:PurchaseOrder, lines:POItem[], meta:ReceiptMeta) {
  if (!isOpenReceipt(order)||!meta.checkedBy.trim()||!meta.deliveryNoteNo.trim()||lines.length!==order.items.length||new Set(lines.map(i=>i.productId)).size!==lines.length) throw new Error('Penerimaan tidak valid.');

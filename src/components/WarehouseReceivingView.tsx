@@ -41,7 +41,7 @@ export function WarehouseReceivingView({
   station=false,
   onCompleteReceiving,
 }: WarehouseReceivingViewProps) {
-  const waitingPOs = orders.filter(isOpenReceipt);
+  const waitingPOs = orders.filter(o=>isOpenReceipt(o)&&!o.realizations?.length);
   const activePO = orders.find((o) => o.id === activeReceivingPOId) || null;
 
   const masterById=new Map(products.map(p=>[p.id,p]));

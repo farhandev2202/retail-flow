@@ -17,6 +17,7 @@ import { RetailAnalysisView } from './components/RetailAnalysisView';
 import {MinMaxAnalysisView} from './components/MinMaxAnalysisView';
 import type {SupplierStockParameters} from './utils/minMaxAnalysis';
 import { FinanceView } from './components/FinanceView';
+import {AdminRealization} from './components/RealizationView';
 import {SupplierTermsView} from './components/SupplierTermsView';
 import {setSupplierTerm,requireSupplierTerm,supplierTerm} from './utils/supplierTerms';
 import { ReturnsView } from './components/ReturnsView';
@@ -43,7 +44,7 @@ export function App() {
   const [activeTab, setActiveTab] = useState<TabView>('dashboard');
   const [dashboardView,setDashboardView]=useState<'operations'|'retail'>('operations');
   const [backupName,setBackupName]=useState('');
-  const [warehouseTab,setWarehouseTab]=useState<'receiving'|'returns'>('receiving');
+  const [warehouseTab,setWarehouseTab]=useState<'receiving'|'returns'|'realization'>('receiving');
   const [financePO,setFinancePO]=useState<string>();
   const [financeTab,setFinanceTab]=useState<'invoices'|'terms'>('invoices');
   const [supplierTerms,setSupplierTerms]=useState<SupplierTerm[]>([]);
@@ -316,7 +317,8 @@ export function App() {
               />
             )}
 
-            {activeTab === 'warehouse' && <div className="mb-4 flex flex-wrap gap-2">{(['receiving','returns'] as const).map(tab=><button key={tab} type="button" aria-pressed={warehouseTab===tab} onClick={()=>{setWarehouseTab(tab);setActiveReceivingPOId(null);}} className={'workspace-subtab '+(warehouseTab===tab?'bg-[#216B57] text-white':'border bg-white')}>{tab==='receiving'?'Pengecekan barang':'Retur Supplier'}</button>)}</div>}
+            {activeTab === 'warehouse' && <div className="mb-4 flex flex-wrap gap-2">{(['receiving','returns','realization'] as const).map(tab=><button key={tab} type="button" aria-pressed={warehouseTab===tab} onClick={()=>{setWarehouseTab(tab);setActiveReceivingPOId(null);if(tab==='realization'&&workspace.mode==='ready')void workspace.connect();}} className={'workspace-subtab '+(warehouseTab===tab?'bg-[#216B57] text-white':'border bg-white')}>{tab==='receiving'?'Pengecekan barang':tab==='returns'?'Retur Supplier':'Realisasi & evaluasi'}</button>)}</div>}
+            {activeTab==='warehouse'&&warehouseTab==='realization'&&<AdminRealization orders={orders} enabled={workspace.mode==='ready'} onRefresh={workspace.connect}/>}
             {activeTab==='warehouse'&&warehouseTab==='returns'&&<ReturnsView orders={orders} enabled={workspace.mode==='ready'} onUpdate={handleUpdateOrder} onReplace={handleReplacement}/>}
             {activeTab === 'warehouse' && warehouseTab==='receiving' && (
               <WarehouseReceivingView
@@ -346,7 +348,7 @@ export function App() {
                   <div><h2 id="settings-storage" className="font-semibold">Penyimpanan data</h2><p role="status" className="mt-1 text-sm text-[#52616E]">{workspace.message}</p></div>
                   <span className={'settings-status '+(workspace.mode==='ready'?'settings-status-ready':'')}>{workspace.mode==='ready'?'Terhubung':workspace.mode==='saving'?'Menyimpan':workspace.mode==='connecting'?'Memuat':'Periksa koneksi'}</span>
                 </div>
-                <dl className="settings-storage-grid"><div><dt>SQLite</dt><dd>Transaksi PO, penerimaan, dan keuangan</dd></div><div><dt>MySQL</dt><dd>Master barang · hanya baca</dd></div></dl>
+                <dl className="settings-storage-grid"><div><dt>SQLite</dt><dd>Transaksi PO, penerimaan, keuangan, dan histori edit Min/Max</dd></div><div><dt>MySQL</dt><dd>Master barang baca saja; Min/Max edit terbatas</dd></div></dl>
                 <details className="settings-details">
                   <summary>Koneksi dan muat ulang database</summary>
                   <p className="mt-2 text-xs text-[#52616E]">Akses administrasi database hanya dari PC server. Terminal gudang menggunakan API terpisah.</p>

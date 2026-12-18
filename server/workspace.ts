@@ -12,6 +12,7 @@ import { createInvoice } from '../src/utils/supplierOperations.ts';
 
 import {validCompanyProfile,validDocumentHeader} from '../src/utils/companyProfile.ts';
 import {validStockParameters,type SupplierStockParameters} from '../src/utils/minMaxAnalysis.ts';
+import {validRealizationHistory,realizationInvoice} from '../src/utils/realizationHistory.ts';
 export interface Workspace { products:Product[]; orders:PurchaseOrder[]; supplierTerms?:SupplierTerm[]; companyProfile?:CompanyProfile; stockParameters?:SupplierStockParameters[] }
 const nonnegative=(v:unknown): v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0;
 const text=(v:unknown):v is string=>typeof v==='string'&&v.length>0&&v.length<=500;
@@ -39,7 +40,9 @@ function validSupplierOperations(orders:PurchaseOrder[]):boolean{
    for(const i of o.invoices??[]){
     if(!record(i)||!text(i.id)||invoiceIds.has(i.id)||!text(i.number)||!Array.isArray(i.lines)||!Array.isArray(i.payments))return false;
     const key=o.supplierId+':'+i.number.trim().toLowerCase();if(invoiceNumbers.has(key))return false;
-    const rebuilt=createInvoice([prior],prior,i,i.id);
+    const final=o.realizations?.at(-1);
+    const rebuilt=final?.status==='approved'?realizationInvoice(o,final):createInvoice([prior],prior,i,i.id);
+    if(!rebuilt)return false;
     if(rebuilt.expectedAmount!==i.expectedAmount||rebuilt.dueDate!==i.dueDate)return false;
     if(i.varianceReason!==undefined&&!text(i.varianceReason))return false;
     for(const p of i.payments)if(!record(p)||!text(p.reference))return false;
@@ -47,6 +50,12 @@ function validSupplierOperations(orders:PurchaseOrder[]):boolean{
     if(!isDeepStrictEqual(JSON.parse(JSON.stringify(next)),JSON.parse(JSON.stringify(i))))return false;
     for(const a of i.adjustments??[]){const key=JSON.stringify([o.supplierId,a.kind,a.reference.trim().toLowerCase()]);if(adjustmentRefs.has(key))return false;adjustmentRefs.add(key);}
     prior.invoices!.push(i);invoiceIds.add(i.id);invoiceNumbers.add(key);
+   }
+   for(const realization of o.realizations??[]){
+    if(realization.status==='returned'||realization.status==='approved'&&o.invoices?.some(i=>i.id===realization.id))continue;
+    const key=o.supplierId+':'+realization.invoiceNumber.trim().toLowerCase();
+    if(invoiceNumbers.has(key))return false;
+    invoiceNumbers.add(key);
    }
    const ids=new Set<string>(),refs=new Set<string>(),replacementRefs=new Set<string>(),closureRefs=new Set<string>(),outstanding=new Map<string,number>(),replaced=new Map<string,number>();
    for(const r of o.replacementReturns??[]){
@@ -125,7 +134,7 @@ export function validWorkspace(value:unknown):value is Workspace{
   if(!nonnegative(subtotal)||!nonnegative(discount)||discount>subtotal||!nonnegative(tax)||!nonnegative(subtotal-discount+tax))return false;
   poIds.add(o.id);poNumbers.add(o.poNumber);
  }
- return (value.orders as PurchaseOrder[]).every(validOrderRevisionHistory)&&validSupplierOperations(value.orders as PurchaseOrder[]);
+ return (value.orders as PurchaseOrder[]).every(o=>validOrderRevisionHistory(o)&&validRealizationHistory(o))&&validSupplierOperations(value.orders as PurchaseOrder[]);
 }
 
 export function createWorkspaceStore(file:string){

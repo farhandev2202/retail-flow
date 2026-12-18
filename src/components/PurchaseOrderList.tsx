@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {ModalSurface} from './ModalSurface';
+import {RealizationDetails} from './RealizationView';
 import type { POStatus, PurchaseOrder, DocumentHeader } from '../types/inventory';
 import { orderTotals, formatDateID, formatDateTimeID, formatRupiah } from '../utils/format';
 import { StatusBadge } from './StatusBadge';
@@ -202,7 +203,7 @@ export function PurchaseOrderList({
                     )}
 
                     {canReviseSentOrder(po)&&<button type="button" disabled={!revisionEnabled} onClick={()=>{onSelectPO(po.id);setRevisionId(po.id);}} className="min-h-10 rounded-md border border-[#BCC8D1] bg-white px-3 text-xs font-medium text-[#202D35] disabled:opacity-50">Koreksi PO</button>}
-                    {isOpenReceipt(po) && (
+                    {isOpenReceipt(po) && !po.realizations?.length && (
                       <button
                         type="button"
                         onClick={() => onStartReceiving(po.id)}
@@ -313,7 +314,8 @@ export function PurchaseOrderList({
               {revisionId===activePO.id&&canReviseSentOrder(activePO)&&<SentOrderRevision key={activePO.id+':'+(activePO.orderRevisions?.length??0)} po={activePO} onSave={input=>onReviseSentOrder(activePO.id,input)} onClose={()=>setRevisionId(null)}/>}
               {/* Items List */}
               <div>
-                <h3 className="mb-2.5 text-sm font-semibold text-[#202D35]">Rincian Barang</h3>
+                <h3 className="mb-2.5 text-sm font-semibold text-[#202D35]">Rincian Barang PO</h3>
+                {activePO.realizations?.map(r=><RealizationDetails key={r.id} order={activePO} r={r}/>)}
                 <div className="divide-y divide-[#E9EEF1] rounded-md border border-[#DCE2E7]">
                   {activePO.items.map((item) => (
                     <div key={item.productId} className="p-3.5 text-xs">
@@ -397,7 +399,7 @@ export function PurchaseOrderList({
                   Tandai terkirim
                 </button>
               )}
-              {isOpenReceipt(activePO) && (
+              {isOpenReceipt(activePO) && !activePO.realizations?.length && (
                 <button
                   type="button"
                   onClick={() => {

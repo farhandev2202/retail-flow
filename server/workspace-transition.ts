@@ -18,11 +18,21 @@ const last=<T>(a:T[]|undefined)=>a?.at(-1);
 const appended=<T>(a:T[]|undefined,b:T[]|undefined):b is T[]=>Array.isArray(b)&&b.length===(a?.length??0)+1&&eq(a??[],b.slice(0,-1));
 function noOperations(o:PurchaseOrder){
  const empty=(v:unknown)=>v===undefined||Array.isArray(v)&&v.length===0;
- return o.receivingLog===undefined&&[o.receipts,o.corrections,o.orderRevisions,o.invoices,o.replacementReturns].every(empty)&&o.cancelledAt===undefined&&o.cancelReason===undefined&&o.items.every(i=>!(i.receivedGoodQty??0)&&!(i.damagedQty??0)&&!i.qcNote);
+ return o.receivingLog===undefined&&[o.receipts,o.corrections,o.orderRevisions,o.invoices,o.replacementReturns,o.realizations].every(empty)&&o.cancelledAt===undefined&&o.cancelReason===undefined&&o.items.every(i=>!(i.receivedGoodQty??0)&&!(i.damagedQty??0)&&!i.qcNote);
 }
 function validDates(o:PurchaseOrder){return stamp(o.createdAt)&&validDate(o.expectedDate);}
 function checkTransition(old:PurchaseOrder,next:PurchaseOrder,orders:PurchaseOrder[]){
  if(eq(old,next))return;
+ if(old.realizations?.length||next.realizations?.length){
+  if(old.realizations?.at(-1)?.status!=='approved'||!eq({...old,invoices:next.invoices},next))reject();
+  for(const i of old.invoices??[]){
+   const proposed=next.invoices?.find(x=>x.id===i.id);
+   if(!proposed)continue;
+   const updated=appended(i.payments,proposed.payments)?recordPayment(i,last(proposed.payments)!):appended(i.adjustments,proposed.adjustments)?adjustInvoice(i,last(proposed.adjustments)!):undefined;
+   if(updated&&eq({...old,invoices:old.invoices!.map(x=>x.id===i.id?updated:x)},next))return;
+  }
+  reject();
+ }
  if(old.id!==next.id||old.poNumber!==next.poNumber||old.createdAt!==next.createdAt||!validDates(next))reject();
  if(next.status==='cancelled'&&canCancelOrder(old)&&stamp(next.cancelledAt)&&text(next.cancelReason)&&eq({...old,status:'cancelled',cancelledAt:next.cancelledAt,cancelReason:next.cancelReason},next))return;
  if(old.status==='draft'){

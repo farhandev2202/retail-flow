@@ -13,6 +13,11 @@ import {liveCatalog,transactionsOnly,validateDraftMaster} from '../src/utils/liv
 import {catalogSuppliers} from '../src/utils/retailSync.ts';
 import { readRetailMaster, readRetailReport,readRetailSales,readStockResearch,readStockResearchDetail } from './retail-read.ts';
 
+import {configuredMinMaxWriter,createMinMaxAudit,editStockLimits} from './minmax-write.ts';
+import {stockLimitCode} from '../src/utils/stockLimitEdit.ts';
+
+import {submitRealization,reviewRealization} from './realization-api.ts';
+import {createResearchCache} from './research-cache.ts';
 const root=resolve(process.env.TESTER_DATA_DIR || resolve(process.cwd(),'.local-data'));
 const limit=16*1024*1024;
 const loopback=(address:string|undefined)=>['127.0.0.1','::1','::ffff:127.0.0.1'].includes(address??'');
@@ -20,15 +25,15 @@ const hostLocal=(host:string|undefined)=>/^(localhost|127\.0\.0\.1|\[::1\])(?::\
 function reply(res:ServerResponse,status:number,body:unknown){
  res.statusCode=status;res.setHeader('Content-Type','application/json; charset=utf-8');res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');res.end(JSON.stringify(body));
 }
-async function body(req:IncomingMessage):Promise<unknown>{
+async function body(req:IncomingMessage,maxBytes=limit):Promise<unknown>{
  const length=Number(req.headers['content-length']??0);
- if(!Number.isSafeInteger(length)||length<0||length>limit)throw new Error('Ukuran data terlalu besar.');
+ if(!Number.isSafeInteger(length)||length<0||length>maxBytes)throw new Error('Ukuran data terlalu besar.');
  const chunks:Buffer[]=[];let total=0;
- for await(const part of req){const b=Buffer.isBuffer(part)?part:Buffer.from(part);total+=b.length;if(total>limit)throw new Error('Ukuran data terlalu besar.');chunks.push(b);}
+ for await(const part of req){const b=Buffer.isBuffer(part)?part:Buffer.from(part);total+=b.length;if(total>maxBytes)throw new Error('Ukuran data terlalu besar.');chunks.push(b);}
  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 export function localWorkspacePlugin():Plugin {
- let store:ReturnType<typeof createWorkspaceStore>|undefined;
+ let researchCache:ReturnType<typeof createResearchCache>|undefined; let store:ReturnType<typeof createWorkspaceStore>|undefined;
  const ensure=()=>{
   if(store)return store;
   const db=createWorkspaceStore(join(root,'tester.sqlite'));
@@ -48,12 +53,39 @@ export function localWorkspacePlugin():Plugin {
   let pathname:string;
   try{pathname=decodeURIComponent((req.url??'').split('?')[0]).replace(/\\/g,'/').toLowerCase();}catch{reply(res,400,{error:'URL tidak valid.'});return;}
   if(/(?:^|\/)(?:\.local-data|\.git|\.env(?:\.[^/]*)?|server)(?:\/|$)/.test(pathname)||/\.sqlite(?:3)?(?:[-.][^/]*)?(?:\/|$)/.test(pathname)){reply(res,403,{error:'File privat tidak dapat diakses melalui HTTP.'});return;}
-  if(!['/api/workspace','/api/workspace/backup','/api/workspace/backups','/api/workspace/restore','/api/workspace/backup-settings','/api/workspace/backup-sync','/api/workspace/po-pdf','/api/retail','/api/retail/master','/api/retail/catalog','/api/retail/sales','/api/retail/minmax','/api/retail/minmax-detail'].includes(req.url?.split('?')[0]??'')){next();return;}
+  if(!['/api/workspace','/api/workspace/backup','/api/workspace/backups','/api/workspace/restore','/api/workspace/backup-settings','/api/workspace/backup-sync','/api/workspace/po-pdf','/api/workspace/realization','/api/workspace/realization-review','/api/retail','/api/retail/master','/api/retail/catalog','/api/retail/sales','/api/retail/minmax','/api/retail/minmax-cache','/api/retail/minmax-detail','/api/retail/minmax-edit'].includes(req.url?.split('?')[0]??'')){next();return;}
   if(!loopback(req.socket.remoteAddress)||!hostLocal(req.headers.host)){reply(res,403,{error:'API database hanya untuk PC lokal.'});return;}
   if(req.headers.origin && req.headers.origin!=='http://'+req.headers.host){reply(res,403,{error:'Origin tidak diizinkan.'});return;}
   if(req.method!=='GET'&&(req.headers['x-workspace-client']!=='tester'||req.headers.origin!=='http://'+req.headers.host||String(req.headers['content-type']).split(';')[0].trim().toLowerCase()!=='application/json')){reply(res,403,{error:'Permintaan tidak diizinkan.'});return;}
   try{
-   if(req.method==='GET'&&pathname==='/api/retail/minmax'){reply(res,200,await readStockResearch());return;}
+   if(pathname==='/api/retail/minmax-edit'){
+    const writer=configuredMinMaxWriter();
+    if(req.method==='GET'){
+     const code=new URL(req.url??'','http://localhost').searchParams.get('code');
+     if(code===null){reply(res,200,{enabled:!!writer,history:[]});return;}
+     if(!stockLimitCode(code))throw Error('SKU tidak valid.');
+     ensure();const audit=createMinMaxAudit(join(root,'tester.sqlite'));
+     try{reply(res,200,{enabled:!!writer,history:audit.history(code)});}finally{audit.close();}
+     return;
+    }
+    if(req.method==='POST'){
+     if(!writer){reply(res,503,{error:'Akses edit Min/Max MySQL belum diaktifkan.'});return;}
+     const value=await body(req,4096);
+     ensure();const audit=createMinMaxAudit(join(root,'tester.sqlite'));
+     try{reply(res,200,await editStockLimits(value,writer,audit));}finally{audit.close();}
+     return;
+    }
+    reply(res,405,{error:'Metode tidak didukung.'});return;
+   }
+   if(req.method==='GET'&&(pathname==='/api/retail/minmax'||pathname==='/api/retail/minmax-cache')){
+    ensure();const cache=researchCache??=createResearchCache(join(root,'tester.sqlite'));
+    if(pathname==='/api/retail/minmax'){reply(res,200,await cache.refresh(readStockResearch));return;}
+    const report=cache.read();
+    if(!report){reply(res,200,null);return;}
+    const master=await readRetailMaster();
+    const current=new Map(master.rows.map(r=>[r.code,r]));
+    reply(res,200,{...report,rows:report.rows.flatMap(r=>{const live=current.get(r.code);return live&&live.unit===r.unit?[{...r,...live}]:[];})});return;
+   }
    if(req.method==='GET'&&pathname==='/api/retail/minmax-detail'){const p=new URL(req.url??'','http://localhost').searchParams;reply(res,200,await readStockResearchDetail(p.get('code')??'',p.get('asOf')??''));return;}
    if(req.method==='GET'&&pathname==='/api/retail/sales'){const params=new URL(req.url??'','http://localhost').searchParams;reply(res,200,await readRetailSales(params.get('from')??'',params.get('to')??''));return;}
    if(req.method==='GET'&&req.url==='/api/retail/catalog'){const source=await readRetailMaster();reply(res,200,liveCatalog(source.rows,source.at));return;}
@@ -63,6 +95,15 @@ export function localWorkspacePlugin():Plugin {
    if(req.method==='PUT'&&pathname==='/api/workspace/backup-settings'){await backups.configure(await body(req));void backups.run();reply(res,200,backups.status());return;}
    if(req.method==='POST'&&pathname==='/api/workspace/backup-sync'){await backups.run();reply(res,200,backups.status());return;}
    const db=ensure();
+
+   if(req.method==='POST'&&pathname==='/api/workspace/realization'){
+    const value=await body(req,1024*1024);
+    const master=await readRetailMaster();
+    reply(res,200,submitRealization(db,value,liveCatalog(master.rows,master.at).products));return;
+   }
+   if(req.method==='POST'&&pathname==='/api/workspace/realization-review'){
+    reply(res,200,reviewRealization(db,await body(req,4096)));return;
+   }
    if(req.method==='POST'&&pathname==='/api/workspace/po-pdf'){
     const input=await body(req) as {poId?:unknown;status?:unknown;header?:unknown;version?:unknown};
     if(!input||typeof input.poId!=='string'||input.poId.length>200||!input.header||typeof input.header!=='object')throw new Error('Permintaan dokumen tidak valid.');

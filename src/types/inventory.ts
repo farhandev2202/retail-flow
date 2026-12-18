@@ -73,7 +73,20 @@ export interface CompanyProfile extends DocumentHeader {branch:string;email:stri
 export interface OrderRevisionSnapshot {items:{productId:string;name:string;unit:string;orderedQty:number;unitPrice:number;baseUnit:string;baseQty:number}[];discount:number;taxAmount:number;total:number}
 export interface OrderRevision {at:string;reason:string;before:OrderRevisionSnapshot;after:OrderRevisionSnapshot}
 
+export interface RealizationLine {
+ productId:string;name:string;sku:string;baseUnit:string;expectedBase:number;
+ goodBase:number;damagedBase:number;basePrice:number;reason:string;amount:number;
+}
+export interface OrderRealization {
+ id:string;status:'pending'|'returned'|'approved';submittedAt:string;
+ checkedBy:string;deliveryNoteNo:string;invoiceNumber:string;invoiceDate:string;
+ original:OrderRevisionSnapshot;lines:RealizationLine[];
+ subtotal:number;discount:number;tax:number;total:number;
+ reviewedBy?:string;reviewedAt?:string;reviewReason?:string;
+}
+
 export interface PurchaseOrder {
+ realizations?:OrderRealization[];
   id: string;
   poNumber: string;
   supplierId: string;

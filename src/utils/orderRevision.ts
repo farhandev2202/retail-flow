@@ -10,7 +10,7 @@ export interface OrderRevisionInput {
  reason:string;
 }
 export function canReviseSentOrder(po:PurchaseOrder):boolean{
- return po.status==='sent'&&!po.receivingLog&&!po.receipts?.length&&!po.invoices?.length&&!po.replacementReturns?.length&&!po.corrections?.length&&!po.items.some(i=>(i.receivedGoodQty??0)>0||(i.damagedQty??0)>0);
+ return po.status==='sent'&&!po.realizations?.length&&!po.receivingLog&&!po.receipts?.length&&!po.invoices?.length&&!po.replacementReturns?.length&&!po.corrections?.length&&!po.items.some(i=>(i.receivedGoodQty??0)>0||(i.damagedQty??0)>0);
 }
 export function orderRevisionSnapshot(po:PurchaseOrder):OrderRevisionSnapshot{
  const {discount,tax,total}=orderTotals(po);

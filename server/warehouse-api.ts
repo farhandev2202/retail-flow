@@ -9,7 +9,7 @@ import type {createWorkspaceStore} from './workspace.ts';
 type Store=Pick<ReturnType<typeof createWorkspaceStore>,'read'|'save'>;
 export function projectWarehouseOrders(orders:PurchaseOrder[],products:Product[]):PurchaseOrder[]{
  const byId=new Map(products.map(p=>[p.id,p]));
- return orders.filter(isOpenReceipt).map(o=>({
+ return orders.filter(o=>isOpenReceipt(o)&&!o.realizations?.length).map(o=>({
   id:o.id,poNumber:o.poNumber,supplierId:o.supplierId,supplierName:o.supplierName,status:o.status,createdAt:o.createdAt,expectedDate:o.expectedDate,includeTax:o.includeTax,discount:o.discount,taxAmount:o.taxAmount,notes:o.notes,
   items:o.items.map(original=>{
    const i=withLiveReceivingBarcode(original,byId.get(original.productId));
@@ -34,7 +34,7 @@ export function postWarehouseReceipt(db:Store,input:unknown){
  const old=db.read();
  if(old.revision!==revision)throw new Error('Konflik versi database. Muat ulang antrean sebelum melanjutkan.');
  const o=old.state?.orders.find(o=>o.id===id);
- if(!o||!old.state||!isOpenReceipt(o))throw new Error('PO tidak tersedia untuk penerimaan.');
+ if(!o||!old.state||!isOpenReceipt(o)||o.realizations?.length)throw new Error('PO tidak tersedia untuk penerimaan.');
  if(!Array.isArray(v.lines)||v.lines.length!==o.items.length)throw new Error('Item pemeriksaan tidak lengkap.');
  const lines=new Map<string,{good:number;damaged:number;note:string}>();
  for(const raw of v.lines){
@@ -54,7 +54,7 @@ export function postWarehouseReceipt(db:Store,input:unknown){
 function correctionLimit(o:PurchaseOrder,i:PurchaseOrder['items'][number]){
  const minGoodBase=(o.replacementReturns??[]).filter(r=>r.productId===i.productId&&r.status==='replaced').reduce((n,r)=>n+orderBaseQuantity(i,r.qty),0);
  const goodBase=orderBaseQuantity(i,i.receivedGoodQty??0);
- const lockReason=o.invoices?.length?'Sudah difakturkan. Hubungi admin.':o.status==='cancelled'||o.status==='draft'?'PO tidak dapat dikoreksi.':goodBase<=minGoodBase?'Tidak ada Qty baik yang dapat dikurangi.':'';
+ const lockReason=o.realizations?.length?'PO memiliki pengajuan realisasi.':o.invoices?.length?'Sudah difakturkan. Hubungi admin.':o.status==='cancelled'||o.status==='draft'?'PO tidak dapat dikoreksi.':goodBase<=minGoodBase?'Tidak ada Qty baik yang dapat dikurangi.':'';
  return {minGoodBase,goodBase,lockReason,canCorrect:!lockReason};
 }
 export function projectWarehouseHistory(orders:PurchaseOrder[]):WarehouseHistoryOrder[]{
