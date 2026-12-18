@@ -1,0 +1,43 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {reviseSentOrder,canReviseSentOrder} from '../src/utils/orderRevision.ts';
+import {makeOrderItem,orderBaseQuantity} from '../src/utils/units.ts';
+import {applyReceipt} from '../src/utils/operations.ts';
+import {orderTotals} from '../src/utils/format.ts';
+import {validWorkspace} from '../server/workspace.ts';
+const p={id:'a',sku:'A',barcode:'001',name:'A',unit:'PCS',buyPrice:100,purchaseUnits:[{unit:'DUS',factor:12}]};
+const q={...p,id:'b',sku:'B',barcode:'002'};
+const a=makeOrderItem(p,2,'DUS'),b=makeOrderItem(q,2);
+const po={id:'po',poNumber:'PO1',supplierId:'s',supplierName:'S',status:'sent',createdAt:'2026-12-14',expectedDate:'2026-12-15',includeTax:false,notes:'',items:[a,b]};
+const input={lines:[{productId:'a',baseQty:15,basePrice:110},{productId:'b',baseQty:0,basePrice:100}],discount:0,taxAmount:0,reason:'Supplier hanya punya 15 pcs'};
+test('revise available pieces, remove unavailable item, change price and retain original order history',()=>{
+ const next=reviseSentOrder(po,input);
+ assert.equal(next.poNumber,po.poNumber);assert.equal(next.status,'sent');
+ assert.equal(next.items.length,1);assert.equal(next.items[0].unit,'PCS');assert.equal(next.items[0].orderedQty,15);
+ assert.equal(next.items[0].unitPrice,110);assert.equal(orderTotals(next).total,1650);
+ assert.equal(next.orderRevisions[0].before.items[0].orderedQty,2);assert.equal(next.orderRevisions[0].before.items[1].productId,'b');
+ assert.equal(validWorkspace({products:[],orders:[next]}),true);
+ assert.equal(validWorkspace({products:[],orders:[{...next,items:[{...next.items[0],unitPrice:999}]}]}),false);
+ assert.equal(validWorkspace({products:[],orders:[{...next,orderRevisions:[{...next.orderRevisions[0],after:{...next.orderRevisions[0].after,total:1}}]}]}),false);
+ assert.equal(po.items.length,2);
+ const result=applyReceipt(next,[{...next.items[0],receivedGoodQty:15,damagedQty:0}],{checkedBy:'A',deliveryNoteNo:'SJ1',summaryNote:''});
+ assert.equal(result.order.status,'completed');
+ assert.equal(result.stockDelta.get('a'),15);
+ assert.equal(canReviseSentOrder(result.order),false);
+});
+test('reject revision after receipt, duplicate or missing lines, excess, all unavailable or invalid amounts',()=>{
+ for(const status of ['draft','partial','completed','discrepancy','cancelled'])assert.throws(()=>reviseSentOrder({...po,status},input));
+ assert.throws(()=>reviseSentOrder({...po,receipts:[{}]},input));
+ assert.throws(()=>reviseSentOrder({...po,items:[{...a,receivedGoodQty:1},b]},input));
+ for(const lines of [[input.lines[0]],[input.lines[0],input.lines[0]],[{...input.lines[0],baseQty:25},input.lines[1]],[{...input.lines[0],baseQty:0},input.lines[1]],[{...input.lines[0],basePrice:-1},input.lines[1]]])assert.throws(()=>reviseSentOrder(po,{...input,lines}));
+ assert.throws(()=>reviseSentOrder(po,{...input,reason:''}));
+ assert.throws(()=>reviseSentOrder(po,{...input,discount:99999}));
+});
+test('whole packages keep original order unit, repeated revisions preserve history',()=>{
+ const one=reviseSentOrder(po,{...input,lines:[{...input.lines[0],baseQty:12},input.lines[1]]});
+ assert.equal(one.items[0].unit,'DUS');assert.equal(one.items[0].unitPrice,1320);
+ assert.equal(orderBaseQuantity(one.items[0]),12);
+ const two=reviseSentOrder(one,{...input,lines:[{productId:'a',baseQty:10,basePrice:120}]});
+ assert.equal(two.orderRevisions.length,2);assert.equal(two.orderRevisions[0].before.items.length,2);
+ assert.equal(two.items[0].unit,'PCS');assert.equal(orderTotals(two).total,1200);
+});

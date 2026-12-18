@@ -1,0 +1,44 @@
+﻿import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {makeOrderItem,orderBaseQuantity} from '../src/utils/units.ts';
+import {receivingUnits,receivingLine,scanUnit,quantityText} from '../src/utils/receivingUnits.ts';
+import {applyReceipt,remainingQuantity,correctReceiptQuantity} from '../src/utils/operations.ts';
+import {createInvoice,createReturn,dispatchReturn,receiveReplacement} from '../src/utils/supplierOperations.ts';
+import {validWorkspace} from '../server/workspace.ts';
+const p={id:'p',sku:'P',barcode:'001',name:'Barang',unit:'pcs',buyPrice:100,defaultSupplierId:'s',purchaseUnits:[{unit:'box',factor:12,barcode:'002'},{unit:'pack',factor:6,barcode:'003'}]};
+const item=makeOrderItem(p,1,'box');
+const order={id:'o',poNumber:'PO1',supplierId:'s',supplierName:'S',status:'sent',createdAt:'2026-12-14',expectedDate:'2026-12-15',includeTax:false,notes:'',items:[item]};
+const meta={checkedBy:'A',deliveryNoteNo:'SJ1',summaryNote:''};
+test('PO snapshot supports base/pack/box units and scanner distinguishes barcodes',()=>{
+ assert.deepEqual(receivingUnits(item).map(x=>[x.unit,x.factor]),[['pcs',1],['box',12],['pack',6]]);
+ assert.equal(scanUnit([item],'001',{}).factor,1);
+ assert.equal(scanUnit([item],'002',{}).factor,12);
+ assert.equal(scanUnit([item],'P',{p:'pack'}).factor,6);
+ assert.throws(()=>scanUnit([item],'unknown',{}));
+ assert.equal(quantityText(item,11/12),'11 pcs');
+});
+test('11 good and 1 damaged pieces of one box remain exact across receipt, invoice, return and SQLite',()=>{
+ const result=applyReceipt(order,[receivingLine(item,11,1,'')],meta);
+ const received=result.order;
+ assert.equal(received.status,'discrepancy');
+ assert.equal(result.stockDelta.get('p'),11);
+ assert.equal(remainingQuantity(received.items[0]),0);
+ assert.equal(orderBaseQuantity(received.items[0],received.items[0].damagedQty),1);
+ assert.equal(validWorkspace({products:[],orders:[received]}),true);
+ const inv=createInvoice([received],received,{number:'I1',date:'2026-12-14',termDays:0,amount:1100,lines:[{productId:'p',qty:11/12}]},'i1');
+ assert.equal(inv.expectedAmount,1100);
+ const withInvoice={...received,invoices:[inv]};
+ assert.throws(()=>correctReceiptQuantity(withInvoice,'p',10/12,'wrong count'));
+ const ret=createReturn(withInvoice,{productId:'p',qty:1/12,reason:'Rusak',reference:'RT1'},'r1');
+ const done=receiveReplacement(dispatchReturn(ret,'r1'),'r1','SJ2');
+ assert.equal(done.order.status,'completed');
+ assert.equal(done.stockDelta.get('p'),1);
+ assert.equal(validWorkspace({products:[],orders:[done.order]}),true);
+ assert.throws(()=>applyReceipt(order,[receivingLine(item,13,0,'')],meta));
+ assert.throws(()=>applyReceipt(order,[{...item,receivedGoodQty:0.1,damagedQty:0}],meta));
+});
+test('partial receiving accumulates exact base quantities and does not drift',()=>{
+ let o=order;
+ for(let n=1;n<=12;n++)o=applyReceipt(o,[receivingLine(item,1,0,'')],{...meta,deliveryNoteNo:'SJ'+n}).order;
+ assert.equal(o.status,'completed');assert.equal(o.items[0].receivedGoodQty,1);
+});

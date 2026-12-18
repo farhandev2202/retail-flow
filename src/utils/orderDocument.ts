@@ -1,0 +1,40 @@
+import type {PurchaseOrder,DocumentHeader} from '../types/inventory.ts';
+import {orderTotals,formatRupiah} from './format.ts';
+import {termLabel} from './supplierTerms.ts';
+import {validLogo} from './companyProfile.ts';
+
+export const DEFAULT_DOCUMENT_HEADER:DocumentHeader={companyName:'Toko Sinar',address:'',contact:''};
+const esc=(value:unknown)=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]??c));
+const number=(n:number)=>n.toLocaleString('id-ID',{maximumFractionDigits:0});
+const date=(s:string,time=false)=>{
+ const d=new Date(s);if(!Number.isFinite(d.getTime()))return '-';
+ return new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Jakarta',day:'2-digit',month:'2-digit',year:'numeric',...(time?{hour:'2-digit',minute:'2-digit',hourCycle:'h23'}:{})}).format(d).replace(',','')+(time?' WIB':'');
+};
+// Display-only draft identifier: transaction ID and final reserved number never change.
+export function orderDocumentNumber(o:PurchaseOrder){
+ if(o.status!=='draft')return o.poNumber;
+ let hash=14695981039346656037n;
+ for(const c of o.id)hash=BigInt.asUintN(64,(hash^BigInt(c.codePointAt(0)!))*1099511628211n);
+ return 'DRAFT/'+(hash&0xffffffffffn).toString(16).toUpperCase().padStart(10,'0');
+}
+export function orderDocumentVersion(o:PurchaseOrder,defaults=DEFAULT_DOCUMENT_HEADER){
+ const h=o.documentHeader??defaults,t=orderTotals(o);
+ return JSON.stringify([o.id,o.poNumber,o.status,o.supplierName,o.createdAt,o.expectedDate,o.paymentTermDays??null,o.notes,h.companyName,h.address,h.contact,h.branch??'',h.email??'',h.npwp??'',h.logo??'',h.showLogo??true,h.showNpwp??false,h.signatory??'',h.signatoryTitle??'',t.subtotal,t.discount,t.tax,t.total,o.items.map(i=>[i.productId,i.sku,i.barcode,i.name,i.orderedQty,i.unit,i.unitPrice,i.unitFactor??1,i.baseUnit??i.unit])]);
+}
+export function orderDocumentFilename(o:PurchaseOrder){return orderDocumentNumber(o).replace(/[^a-zA-Z0-9_-]/g,'-')+'.pdf';}
+const status=(o:PurchaseOrder)=>o.status==='draft'?'DRAFT - BELUM FINAL / UNTUK KONFIRMASI SUPPLIER':o.status==='cancelled'?'DIBATALKAN':'';
+export function orderDocumentHtml(order:PurchaseOrder,defaults=DEFAULT_DOCUMENT_HEADER){
+ const h=order.documentHeader??defaults,t=orderTotals(order),no=orderDocumentNumber(order);
+ const rows=order.items.map((i,n)=>'<tr><td class="center">'+(n+1)+'</td><td>'+esc(i.barcode?.trim()||i.sku||'-')+'</td><td>'+esc(i.name)+'</td><td class="num">'+esc(i.orderedQty)+'</td><td>'+esc(i.unit)+((i.unitFactor??1)>1?'<small>Isi '+esc(i.unitFactor)+' '+esc(i.baseUnit)+'</small>':'')+'</td><td class="num">'+number(i.unitPrice)+'</td><td class="num">'+number(i.orderedQty*i.unitPrice)+'</td></tr>').join('');
+ return '<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:"><title>'+esc(no)+'</title><style>'+
+ '@page{size:A4;margin:14mm}*{box-sizing:border-box}body{font:10.5pt Arial,sans-serif;color:#111;margin:0;padding:0}p{margin:3px 0;overflow-wrap:anywhere}header{display:flex;justify-content:space-between;gap:18px;align-items:flex-start;border-bottom:1.4px solid #333;padding-bottom:9px;margin-bottom:9px}header>div{min-width:0;flex:1}.identity{display:flex;align-items:flex-start;gap:10px}.identity>div{min-width:0;flex:1}h1,h2{font-size:16pt;line-height:1.15;margin:0 0 5px;overflow-wrap:anywhere}.right{text-align:right}.doc-no{font-size:12pt;font-weight:700}.draft{font-size:9pt;font-weight:700}.meta{display:grid;grid-template-columns:1.2fr 1fr;gap:16px;margin-bottom:8px}.meta dl{display:grid;grid-template-columns:86px minmax(0,1fr);gap:4px 6px;margin:0;font-size:9.5pt}.meta dt,.meta dd{margin:0;overflow-wrap:anywhere}.meta dd.supplier{font-weight:700}table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:9.2pt;border-top:1.2px solid #333;border-bottom:1.2px solid #333}th,td{border-bottom:0.6px solid #aaa;padding:5px 4px;text-align:left;vertical-align:top;overflow-wrap:anywhere}thead th{border-bottom:1.1px solid #333;font-weight:700;white-space:normal}thead{display:table-header-group}tr{break-inside:avoid}tbody tr:last-child td{border-bottom:0}.num{text-align:right;font-variant-numeric:tabular-nums}.center{text-align:center}small{display:block;font-size:8pt;margin-top:2px;color:#444}.bottom{display:grid;grid-template-columns:1.15fr 1fr;gap:16px;margin-top:9px;break-inside:avoid}.note{white-space:pre-wrap;overflow-wrap:anywhere;font-size:9.5pt}.totals p{display:flex;justify-content:space-between;gap:10px;font-size:10pt}.totals .total{border-top:1.2px solid #333;padding-top:5px;font-size:11pt;font-weight:bold}.sign{display:grid;grid-template-columns:1fr 1fr;gap:36px;margin-top:19px;text-align:center;break-inside:avoid;font-size:9.5pt}.signature{height:38px;border-bottom:1px solid #555;margin:0 12px 5px}.sign strong{overflow-wrap:anywhere}@media screen{body{max-width:210mm;margin:16px auto;padding:14mm;background:#fff}html{background:#ececec}}</style></head><body>'+
+ '<header><div class="identity">'+(h.showLogo!==false&&h.logo&&validLogo(h.logo)?'<img alt="" style="max-width:65px;max-height:55px;object-fit:contain;flex-shrink:0" src="'+esc(h.logo)+'">':'')+'<div><h2>'+esc(h.companyName||'Nama perusahaan')+'</h2>'+(h.branch?'<p>'+esc(h.branch)+'</p>':'')+'<p>'+esc(h.address)+'</p><p>'+esc(h.contact)+'</p>'+(h.email?'<p>'+esc(h.email)+'</p>':'')+(h.showNpwp&&h.npwp?'<p>NPWP: '+esc(h.npwp)+'</p>':'')+'</div></div><div class="right"><h1>PURCHASE ORDER</h1><p class="doc-no">'+esc(no)+'</p><p class="draft">'+esc(status(order))+'</p></div></header>'+
+ '<section class="meta"><dl><dt>Supplier</dt><dd class="supplier">'+esc(order.supplierName)+'</dd><dt>Alamat</dt><dd>-</dd><dt>Telepon</dt><dd>-</dd><dt>Kontak / PIC</dt><dd>-</dd></dl><dl><dt>Tanggal PO</dt><dd>'+esc(date(order.createdAt,true))+'</dd><dt>Target kirim</dt><dd>'+esc(date(order.expectedDate))+'</dd><dt>Termin bayar</dt><dd>'+esc(termLabel(order.paymentTermDays))+'</dd><dt>Jumlah SKU</dt><dd>'+order.items.length+'</dd></dl></section>'+
+ '<table><colgroup><col style="width:5%"><col style="width:18%"><col style="width:33%"><col style="width:7%"><col style="width:10%"><col style="width:13%"><col style="width:14%"></colgroup><thead><tr><th class="center">No.</th><th>Barcode</th><th>Nama Barang</th><th class="num">Qty</th><th>Satuan</th><th class="num">Harga (Rp)</th><th class="num">Subtotal (Rp)</th></tr></thead><tbody>'+rows+'</tbody></table>'+
+ '<section class="bottom"><div class="note"><strong>Catatan</strong><p>'+esc(order.notes||'Mohon kirim sesuai jadwal; sertakan faktur dan surat jalan.')+'</p></div><div class="totals"><p><span>Subtotal</span><span>'+number(t.subtotal)+'</span></p>'+(t.discount?'<p><span>Diskon</span><span>'+number(t.discount)+'</span></p>':'')+(t.tax?'<p><span>Pajak</span><span>'+number(t.tax)+'</span></p>':'')+'<p class="total"><span>Total PO</span><span>Rp '+number(t.total)+'</span></p></div></section>'+
+ '<section class="sign"><div>Dibuat oleh<div class="signature"></div><strong>'+esc(h.signatory||'Nama / tanda tangan')+'</strong><p>'+esc(h.signatoryTitle||'Admin Purchasing')+'</p></div><div>Supplier<div class="signature"></div><strong>'+esc(order.supplierName)+'</strong><p>Nama / tanda tangan</p></div></section></body></html>';
+}
+export function orderDocumentText(order:PurchaseOrder,defaults=DEFAULT_DOCUMENT_HEADER){
+ const h=order.documentHeader??defaults,t=orderTotals(order);
+ return [h.companyName,'Purchase Order '+orderDocumentNumber(order),status(order),'Supplier: '+order.supplierName,'Target kirim: '+date(order.expectedDate),'Termin bayar: '+termLabel(order.paymentTermDays),...order.items.map((i,n)=>(n+1)+'. '+i.name+' - '+i.orderedQty+' '+i.unit+' @ '+formatRupiah(i.unitPrice)),'Subtotal: '+formatRupiah(t.subtotal),'Diskon: '+formatRupiah(t.discount),'Pajak: '+formatRupiah(t.tax),'Total: '+formatRupiah(t.total),'Catatan: '+order.notes].filter(Boolean).join('\n');
+}
