@@ -378,7 +378,7 @@ export function App() {
             </section>}
 
           </main>
-      <footer className="mx-auto max-w-[1800px] px-4 pb-5 text-center text-xs text-[#52616E]">Copyright FarhanDev</footer>
+      <footer className="mx-auto max-w-[1800px] px-4 pb-5 text-center text-xs text-[#52616E]">© 2026 FarhanDev. Seluruh hak dilindungi.</footer>
       {/* Create PO Modal */}
       {isCreatePOOpen && (
         <div inert={validatingPO}><CreatePOModal

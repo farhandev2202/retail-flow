@@ -1,12 +1,16 @@
 {
   "name": "tester",
   "private": true,
+  "author": "FarhanDev",
+  "license": "UNLICENSED",
   "version": "0.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
+    "test": "node --test tests/*.test.ts",
+    "test:ui:realization": "node --experimental-test-module-mocks tests/smoke/ui-realization-smoke.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

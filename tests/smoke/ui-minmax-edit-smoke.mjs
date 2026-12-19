@@ -9,7 +9,7 @@ import tailwindcss from '@tailwindcss/vite';
 
 const temp=await mkdtemp(join(tmpdir(),'retailflow-minmax-ui-'));
 process.env.TESTER_DATA_DIR=join(temp,'data');
-const {localWorkspacePlugin}=await import('../server/vite-workspace.ts');
+const {localWorkspacePlugin}=await import('../../server/vite-workspace.ts');
 const stock={code:'FIXTURE-001',name:'Barang Uji',barcode:'12345',supplierCode:'s',supplier:'Supplier Uji',unit:'PCS',buyUnit:'PCS',units:{PCS:1,PAK:20},shop:15,warehouse:30,stock:45,min:20,max:70,price:5000,sales:{7:70,30:300,90:900,365:3650},salesDays:{7:7,30:15,90:60,365:200},fractional:0,invalidSales:0,purchaseQty:420,purchaseDays:3,firstPurchase:'2026-10-01',lastPurchase:'2026-10-15',purchaseInterval:7,invalidPurchase:0,returnsSold:0,returnsBought:0,mutations:0,corrections:0};
 let refreshes=0,writes=0,history=[],rejectNext=false;
 const fixture={name:'test-minmax-fixture',enforce:'pre',configureServer(server){

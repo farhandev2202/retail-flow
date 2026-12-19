@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createWorkspaceStore } from '../server/workspace.ts';
-import { INITIAL_PRODUCTS, INITIAL_POS } from '../src/data/seedData.ts';
+import { INITIAL_PRODUCTS, INITIAL_POS } from './fixtures/inventory.ts';
 test('SQLite snapshots are atomic, durable, validated and revision checked',()=>{
  const dir=mkdtempSync(join(tmpdir(),'tester-db-'));
  try {

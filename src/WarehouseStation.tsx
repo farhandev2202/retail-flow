@@ -84,6 +84,6 @@ export default function WarehouseStation(){
    </form>:tab==='realization'?<WarehouseRealization request={request} onActivityChange={onRealizationActivity}/>:tab==='history'?history?<WarehouseHistoryView orders={history.orders} busy={busy} error={error} onCorrect={correct}/>:<p className="text-sm text-[#52616E]">{busy?'Memuat riwayat...':'Riwayat belum tersedia. Klik Muat ulang.'}</p>:<><p className="text-xs text-[#52616E]">Data PO terhubung ke SQLite retail · revisi {queue.revision}</p>{queue.warning&&<p role="status" className="text-sm text-[#7C460C]">{queue.warning}</p>}
     <div inert={busy}><WarehouseReceivingView key={active??'queue'} products={[]} orders={queue.orders} activeReceivingPOId={active} onSelectReceivingPO={id=>{setError('');setNotice('');setActive(id);}} onCompleteReceiving={complete} station/></div></>}
   </main>
-  <footer className="px-4 pb-5 text-center text-xs text-[#52616E]">Copyright FarhanDev</footer>
+  <footer className="px-4 pb-5 text-center text-xs text-[#52616E]">© 2026 FarhanDev. Seluruh hak dilindungi.</footer>
  </div>;
 }

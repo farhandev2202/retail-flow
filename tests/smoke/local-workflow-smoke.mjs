@@ -1,9 +1,9 @@
 ﻿import assert from 'node:assert/strict';
-import {makeOrderItem} from '../src/utils/units.ts';
-import {applyReceipt} from '../src/utils/operations.ts';
-import {createInvoice,recordPayment,createReturn,dispatchReturn,receiveReplacement} from '../src/utils/supplierOperations.ts';
-import {adjustInvoice,invoicePosition} from '../src/utils/financeLedger.ts';
-import {jakartaDate} from '../src/utils/dates.ts';
+import {makeOrderItem} from '../../src/utils/units.ts';
+import {applyReceipt} from '../../src/utils/operations.ts';
+import {createInvoice,recordPayment,createReturn,dispatchReturn,receiveReplacement} from '../../src/utils/supplierOperations.ts';
+import {adjustInvoice,invoicePosition} from '../../src/utils/financeLedger.ts';
+import {jakartaDate} from '../../src/utils/dates.ts';
 import {randomUUID} from 'node:crypto';
 const base='http://localhost:5174';
 assert.equal(process.env.TESTER_ISOLATED_BACKUP_TEST,'1','Requires an isolated database on port 5174');

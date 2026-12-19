@@ -4,7 +4,7 @@ import {setSupplierTerm,requireSupplierTerm,validateTermTransitions} from '../sr
 import {transactionsOnly} from '../src/utils/liveCatalog.ts';
 import {createInvoice} from '../src/utils/supplierOperations.ts';
 import {validWorkspace} from '../server/workspace.ts';
-import {INITIAL_POS} from '../src/data/seedData.ts';
+import {INITIAL_POS} from './fixtures/inventory.ts';
 const base={...INITIAL_POS[0],id:'new',status:'draft',receivingLog:undefined,receipts:undefined,invoices:undefined,items:INITIAL_POS[0].items.map(i=>({...i,receivedGoodQty:undefined,damagedQty:undefined}))};
 test('explicit cash zero is valid, missing and invalid terms are not',()=>{
  assert.throws(()=>requireSupplierTerm([],base.supplierId));

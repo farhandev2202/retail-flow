@@ -6,7 +6,6 @@ import {remainingQuantity} from './operations.ts';
 const positive=(n:number)=>Number.isSafeInteger(n)&&n>0;
 import {validDate} from './dates.ts';
 const same=(a:string,b:string)=>a.trim().toLowerCase()===b.trim().toLowerCase();
-export const invoicePaid=(i:SupplierInvoice)=>invoicePosition(i).paid;
 export function billedQuantity(po:PurchaseOrder,id:string){
  const item=po.items.find(i=>i.productId===id);if(!item)return 0;
  return baseToOrderQuantity(item,(po.invoices??[]).flatMap(i=>i.lines).filter(l=>l.productId===id).reduce((sum,l)=>sum+orderBaseQuantity(item,l.qty),0));

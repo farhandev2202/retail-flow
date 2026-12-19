@@ -4,12 +4,12 @@ import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import assert from 'node:assert/strict';
-import {createWorkspaceStore} from '../server/workspace.ts';
+import {createWorkspaceStore} from '../../server/workspace.ts';
 import {mock} from 'node:test';
 
 // Run with --experimental-test-module-mocks; never depend on operational MySQL.
-mock.module('../server/retail-read.ts',{namedExports:{readRetailMaster:async()=>({rows:[],at:new Date().toISOString()})}});
-const {createWarehouseServer}=await import('../server/warehouse-server.ts');
+mock.module('../../server/retail-read.ts',{namedExports:{readRetailMaster:async()=>({rows:[],at:new Date().toISOString()})}});
+const {createWarehouseServer}=await import('../../server/warehouse-server.ts');
 
 
 const profile=await mkdtemp(join(tmpdir(),'tester-realization-chrome-'));

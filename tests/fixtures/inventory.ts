@@ -1,31 +1,4 @@
-import type { Product, PurchaseOrder, Supplier } from '../types/inventory';
-
-export const INITIAL_SUPPLIERS: Supplier[] = [
-  {
-    id: 'sup-1',
-    name: 'PT Sumber Makmur Jaya',
-    contactPerson: 'Pak Hendra',
-    phone: '0812-8800-1122',
-    category: 'Sembako & Kebutuhan Pokok',
-    leadTimeDays: 2,
-  },
-  {
-    id: 'sup-2',
-    name: 'CV Segar Nusantara Distribusi',
-    contactPerson: 'Ibu Ratna',
-    phone: '0813-4455-7788',
-    category: 'Minuman & Snack',
-    leadTimeDays: 1,
-  },
-  {
-    id: 'sup-3',
-    name: 'PT Bersih Sentosa Abadi',
-    contactPerson: 'Mas Dimas',
-    phone: '0856-9012-3344',
-    category: 'Kebersihan Rumah Tangga',
-    leadTimeDays: 3,
-  },
-];
+import type { Product, PurchaseOrder } from '../../src/types/inventory.ts';
 
 export const INITIAL_PRODUCTS: Product[] = [
   {
