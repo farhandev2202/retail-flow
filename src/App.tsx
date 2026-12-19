@@ -35,7 +35,7 @@ import {resolveCompanyProfile,documentHeaderFromProfile,nextPOSequence,formatPON
 import type { POItem, Product, PurchaseOrder, TabView, CompanyProfile, SupplierTerm } from './types/inventory';
 import { groupSelectedOrderItems,overlappingOrders,openOrderIndex,indexedOpenQuantity,recommendedFromOpen } from './utils/workflow';
 import {orderBaseQuantity} from './utils/units';
-import { applyReceipt, canCancelOrder, correctReceiptQuantity, isOpenReceipt } from './utils/operations';
+import { applyReceipt, canCancelOrder, correctReceiptQuantity, canReceiveOrder } from './utils/operations';
 import type { SelectedOrderItem } from './utils/workflow';
 import { downloadWorkspace, useWorkspaceDatabase } from './utils/workspaceDatabase';
 
@@ -95,7 +95,7 @@ export function App() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  const waitingCount = orders.filter(isOpenReceipt).length;
+  const waitingCount = orders.filter(canReceiveOrder).length;
 
   const handleOpenCreatePO = (productId?: string) => {
     if(!live.ready){setToast('Katalog MySQL belum tersedia.');return;}
@@ -161,6 +161,8 @@ export function App() {
   };
 
   const handleStartReceiving = (poId: string) => {
+    const order=orders.find(o=>o.id===poId);
+    if(!order||!canReceiveOrder(order)){setToast('PO tidak tersedia untuk penerimaan biasa. Periksa realisasi PO.');return;}
     setActiveReceivingPOId(poId);
     setWarehouseTab('receiving');
     navigate('warehouse');

@@ -8,10 +8,11 @@ const damaged = (i:POItem) => i.damagedQty ?? 0;
 export {remainingBaseQuantity} from './units.ts';
 export const remainingQuantity = (i:POItem) => baseToOrderQuantity(i,remainingBaseQuantity(i));
 export const isOpenReceipt = (o:PurchaseOrder) => o.status==='sent'||o.status==='partial';
+export const canReceiveOrder = (o:PurchaseOrder) => isOpenReceipt(o)&&!o.realizations?.length;
 export const canCancelOrder = (o:PurchaseOrder) => (o.status==='draft'||o.status==='sent')&&!o.realizations?.length&&!o.receivingLog&&!o.items.some(i=>good(i)>0||damaged(i)>0);
 const receiptStatus = (items:POItem[]) => items.some(i=>remainingQuantity(i)>0) ? 'partial' as const : items.some(i=>damaged(i)>0) ? 'discrepancy' as const : 'completed' as const;
 export function applyReceipt(order:PurchaseOrder, lines:POItem[], meta:ReceiptMeta) {
- if (!isOpenReceipt(order)||!meta.checkedBy.trim()||!meta.deliveryNoteNo.trim()||lines.length!==order.items.length||new Set(lines.map(i=>i.productId)).size!==lines.length) throw new Error('Penerimaan tidak valid.');
+ if (!canReceiveOrder(order)||!meta.checkedBy.trim()||!meta.deliveryNoteNo.trim()||lines.length!==order.items.length||new Set(lines.map(i=>i.productId)).size!==lines.length) throw new Error('Penerimaan tidak valid.');
  const key=meta.deliveryNoteNo.trim().toLowerCase();
  if ([...(order.receipts??[]),...(order.receivingLog?[order.receivingLog]:[])].some(r=>r.deliveryNoteNo.trim().toLowerCase()===key)||(order.replacementReturns??[]).some(r=>r.replacementReference?.trim().toLowerCase()===key)) throw new Error('Surat jalan sudah tercatat pada PO ini.');
  const stockDelta=new Map<string,number>();

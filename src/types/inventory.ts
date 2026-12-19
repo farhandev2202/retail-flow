@@ -75,7 +75,7 @@ export interface OrderRevision {at:string;reason:string;before:OrderRevisionSnap
 
 export interface RealizationLine {
  productId:string;name:string;sku:string;baseUnit:string;expectedBase:number;
- goodBase:number;damagedBase:number;basePrice:number;reason:string;amount:number;
+ goodBase:number;damagedBase:number;basePrice:number;priceFactor?:number;reason:string;amount:number;
 }
 export interface OrderRealization {
  id:string;status:'pending'|'returned'|'approved';submittedAt:string;

@@ -36,7 +36,7 @@ export function validRealizationHistory(order:PurchaseOrder):boolean{
    if(!Array.isArray(r.lines))return false;
    const extras:Product[]=r.lines.filter(l=>!order.items.some(i=>i.productId===l.productId)).map(l=>({id:l.productId,name:l.name,sku:l.sku,unit:l.baseUnit,barcode:l.sku,buyPrice:l.basePrice,stock:0,minStock:0,maxStock:0,category:'Lainnya',defaultSupplierId:order.supplierId}));
    if(extras.some(p=>!text(p.name,500)||!text(p.sku,500)||!text(p.unit,500)))return false;
-   const result=validateRealizationLines({...order,status:'sent'},extras,r.lines.map(({productId,goodBase,damagedBase,basePrice,reason})=>({productId,goodBase,damagedBase,basePrice,reason})));
+   const result=validateRealizationLines({...order,status:'sent'},extras,r.lines.map(({productId,goodBase,damagedBase,basePrice,priceFactor,reason})=>({productId,goodBase,damagedBase,basePrice,...(priceFactor!==undefined?{priceFactor}:{}),reason})));
    if(JSON.stringify(result.lines)!==JSON.stringify(r.lines)||result.subtotal!==r.subtotal||!integer(r.discount)||!integer(r.tax)||r.discount>r.subtotal||!integer(r.total)||r.total!==r.subtotal-r.discount+r.tax||(r.subtotal===0&&r.tax!==0))return false;
   }
   return true;

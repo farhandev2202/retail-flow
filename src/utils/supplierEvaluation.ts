@@ -10,7 +10,7 @@ export function realizationComparison(r:OrderRealization){
   const originalValue=before?before.unitPrice*before.orderedQty:0;
   return {productId:id,name:before?.name??after!.name,unit:before?.baseUnit??after!.baseUnit,ordered,good,damaged,
    additional:Math.max(0,good+damaged-ordered),shortage:Math.max(0,ordered-good-damaged),
-   originalValue,finalValue:after?.amount??0,priceChanged:!!before&&!!after&&after.goodBase>0&&originalUnitPrice!==after.basePrice,reason:after?.reason??''};
+   originalValue,finalValue:after?.amount??0,priceChanged:!!before&&!!after&&after.goodBase>0&&originalUnitPrice!==after.basePrice/(after.priceFactor??1),reason:after?.reason??''};
  });
 }
 export function evaluateSuppliers(orders:PurchaseOrder[]){

@@ -8,7 +8,43 @@ import {submitRealization,reviewRealization} from '../server/realization-api.ts'
 import {evaluateSuppliers,realizationComparison} from '../src/utils/supplierEvaluation.ts';
 import {financeSummary} from '../src/utils/financeLedger.ts';
 import {validateWorkspaceTransition} from '../server/workspace-transition.ts';
+import {realizationLineAmount,realizationScanMatch,validateRealizationLines} from '../src/utils/realizationReceipt.ts';
 import type {PurchaseOrder,Product} from '../src/types/inventory.ts';
+
+test('package price stays exact through submission, SQLite reopen, approval and backup',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'realization-price-')),file=join(dir,'test.sqlite');
+ let db=createWorkspaceStore(file);
+ const order:PurchaseOrder={id:'p',poNumber:'PO-PRICE',supplierId:'s',supplierName:'Supplier',status:'sent',createdAt:'2026-12-01',expectedDate:'2026-12-02',includeTax:false,notes:'',paymentTermDays:30,items:[{productId:'a',name:'Kemasan',sku:'A',barcode:'BOX-A',unit:'BOX',baseUnit:'PCS',unitFactor:12,orderedQty:1,unitPrice:100}]};
+ const line={productId:'a',goodBase:12,damagedBase:0,basePrice:100,priceFactor:12,reason:''};
+ try{
+  assert.equal(validateRealizationLines(order,[],[line]).subtotal,100);
+  assert.equal(realizationLineAmount(11,100,12),92);
+  assert.throws(()=>validateRealizationLines(order,[],[{...line,priceFactor:0}]),/Satuan harga/);
+  assert.throws(()=>validateRealizationLines(order,[],[{...line,priceFactor:6}]),/Satuan harga/);
+  assert.throws(()=>validateRealizationLines(order,[],[{...line,basePrice:99}]),/Alasan/);
+  db.save(0,{products:[],orders:[order]});
+  submitRealization(db,{revision:1,poId:'p',checkedBy:'Gudang',deliveryNoteNo:'SJ',invoiceNumber:'F-PRICE',invoiceDate:'2026-12-02',discount:0,tax:0,lines:[line]},[]);
+  db.close();db=createWorkspaceStore(file);
+  reviewRealization(db,{revision:2,poId:'p',decision:'approved',reviewedBy:'Admin',reason:''});
+  const final=db.read().state!.orders[0];
+  assert.equal(final.invoices![0].amount,100);
+  assert.equal(final.realizations![0].lines[0].priceFactor,12);
+  assert.equal(realizationComparison(final.realizations![0])[0].priceChanged,false);
+  db.backup(join(dir,'backup.sqlite'));
+  const backup=createWorkspaceStore(join(dir,'backup.sqlite'));
+  try{assert.deepEqual(backup.read().state,db.read().state);}finally{backup.close();}
+ }finally{db.close();rmSync(dir,{recursive:true,force:true});}
+});
+
+test('additional barcode scans retain packaging factors and reject ambiguity',()=>{
+ const p:Product={id:'b',name:'Tambahan',sku:'B',barcode:'BASE-B',unit:'PCS',buyPrice:0,stock:0,minStock:0,maxStock:10,defaultSupplierId:'s',category:'Snack',purchaseUnits:[{unit:'BOX',factor:12,barcode:'BOX-B'}]};
+ assert.equal(realizationScanMatch([p],'BOX-B')?.factor,12);
+ assert.equal(realizationScanMatch([p],'BASE-B')?.factor,1);
+ assert.equal(realizationScanMatch([p],'B')?.factor,1);
+ assert.equal(realizationScanMatch([p],'Tambahan'),undefined);
+ assert.throws(()=>realizationScanMatch([p,{...p,id:'other'}],'BOX-B'),/ambigu/);
+ assert.throws(()=>realizationScanMatch([{...p,purchaseUnits:[{unit:'BOX',factor:1.5,barcode:'BOX-B'}]}],'BOX-B'),/Konversi/);
+});
 
 test('realization survives SQLite reopen; review is revision guarded and immutable',()=>{
  const dir=mkdtempSync(join(tmpdir(),'realization-'));

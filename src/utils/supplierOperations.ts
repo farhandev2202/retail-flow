@@ -18,7 +18,7 @@ export function invoiceAvailable(po:PurchaseOrder,id:string){
 export function createInvoice(orders:PurchaseOrder[],po:PurchaseOrder,input:{number:string;date:string;termDays:number;amount:number;lines:InvoiceLine[]},id:string):SupplierInvoice{
  if(po.status==='draft'||po.status==='cancelled'||!input.number.trim()||input.number.length>100||!validDate(input.date)||!Number.isSafeInteger(input.termDays)||input.termDays<0||input.termDays>365||!positive(input.amount)||!input.lines.length||new Set(input.lines.map(l=>l.productId)).size!==input.lines.length)throw new Error('Data faktur tidak valid.');
  if(po.paymentTermDays!==undefined&&input.termDays!==po.paymentTermDays)throw new Error('Termin faktur harus mengikuti snapshot PO.');
- if(orders.some(o=>o.supplierId===po.supplierId&&(o.invoices??[]).some(i=>same(i.number,input.number))))throw new Error('Nomor faktur sudah digunakan supplier ini.');
+ if(orders.some(o=>o.supplierId===po.supplierId&&((o.invoices??[]).some(i=>same(i.number,input.number))||(o.realizations??[]).some(r=>r.status!=='returned'&&same(r.invoiceNumber,input.number)))))throw new Error('Nomor faktur sudah digunakan supplier ini.');
  let gross=0;
  for(const l of input.lines){const item=po.items.find(i=>i.productId===l.productId);if(!item||orderBaseQuantity(item,l.qty)<=0||orderBaseQuantity(item,l.qty)>orderBaseQuantity(item,invoiceAvailable(po,l.productId)))throw new Error('Qty faktur melebihi barang baik yang belum ditagih.');gross+=l.qty*item.unitPrice;}
  const totals=orderTotals(po);

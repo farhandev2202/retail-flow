@@ -99,10 +99,13 @@ export async function readRetailMaster(){
 export function summarizeSales(rows:Row[]){
  return rows.filter(r=>!!r.code).map(r=>({code:r.code!,qty:num(r.invalid)===0?num(r.sold):null}));
 }
-async function selectSales(c:NonNullable<ReturnType<typeof config>>,from:string,to:string){
+export function retailSalesQuery(from:string,to:string){
  validateRetailPeriod(from,to);
  // Strict ISO calendar validation above limits both SQL literals to digits and hyphens.
- return select(c,'SELECT '+projection(saleFields)+" FROM penjualan p JOIN itempenjualan i ON i.kode=p.kode WHERE p.tanggal >= '"+from+"' AND p.tanggal < DATE_ADD('"+to+"', INTERVAL 1 DAY) GROUP BY i.kode_barang",Object.keys(saleFields));
+ return 'SELECT '+projection(saleFields)+" FROM penjualan p JOIN itempenjualan i ON i.kode=p.kode WHERE "+saleCondition+" AND p.tanggal >= '"+from+"' AND p.tanggal < DATE_ADD('"+to+"', INTERVAL 1 DAY) GROUP BY i.kode_barang";
+}
+async function selectSales(c:NonNullable<ReturnType<typeof config>>,from:string,to:string){
+ return select(c,retailSalesQuery(from,to),Object.keys(saleFields));
 }
 export async function readRetailSales(from:string,to:string){
  validateRetailPeriod(from,to);

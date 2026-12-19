@@ -3,7 +3,7 @@ import { useState,useRef,useEffect } from 'react';
 import type { SyntheticEvent } from 'react';
 import { receivingUnits,receivingLine,scanUnit,quantityText,receivingBarcode,withLiveReceivingBarcode,incrementScanCheck } from '../utils/receivingUnits';
 import { itemBaseUnit,itemFactor } from '../utils/units';
-import { applyReceipt, isOpenReceipt, remainingQuantity, remainingBaseQuantity } from '../utils/operations';
+import { applyReceipt, canReceiveOrder, isOpenReceipt, remainingQuantity, remainingBaseQuantity } from '../utils/operations';
 import { invoiceAvailable } from '../utils/supplierOperations';
 import type { POItem, PurchaseOrder, Product } from '../types/inventory';
 import { formatDateID,formatRupiah,orderTotals } from '../utils/format';
@@ -41,8 +41,8 @@ export function WarehouseReceivingView({
   station=false,
   onCompleteReceiving,
 }: WarehouseReceivingViewProps) {
-  const waitingPOs = orders.filter(o=>isOpenReceipt(o)&&!o.realizations?.length);
-  const activePO = orders.find((o) => o.id === activeReceivingPOId) || null;
+  const waitingPOs = orders.filter(canReceiveOrder);
+  const activePO = waitingPOs.find((o) => o.id === activeReceivingPOId) || null;
 
   const masterById=new Map(products.map(p=>[p.id,p]));
   const pendingItems = (activePO?.items ?? []).filter(i=>remainingQuantity(i)>0).map(i=>withLiveReceivingBarcode(i,masterById.get(i.productId)));
