@@ -32,7 +32,14 @@ export function approveVariance(invoice:SupplierInvoice,reason:string):SupplierI
  return {...invoice,varianceReason:reason.trim()};
 }
 export function recordPayment(i:SupplierInvoice,p:InvoicePayment):SupplierInvoice{
- if(i.amount!==i.expectedAmount&&!i.varianceReason||!validDate(p.date)||p.date<i.date||!positive(p.amount)||p.amount>invoicePosition(i).balance||!p.reference.trim()||p.reference.length>100||i.payments.some(x=>same(x.reference,p.reference))||(i.adjustments??[]).some(x=>same(x.reference,p.reference)||x.date>p.date))throw new Error('Pembayaran tidak valid, faktur berselisih, referensi ganda, atau melebihi saldo.');
+ if(i.amount!==i.expectedAmount&&!i.varianceReason)throw new Error('Faktur berselisih. Setujui selisih terlebih dahulu.');
+ if(!validDate(p.date)||p.date<i.date)throw new Error('Tanggal pembayaran tidak valid atau mendahului tanggal faktur.');
+ if(!positive(p.amount))throw new Error('Nominal pembayaran tidak valid.');
+ if(p.amount>invoicePosition(i).balance)throw new Error('Nominal pembayaran melebihi sisa tagihan.');
+ if(!p.reference.trim()||p.reference.length>100)throw new Error('Bukti pembayaran wajib diisi (maks. 100 karakter).');
+ if(i.payments.some(x=>same(x.reference,p.reference)))throw new Error('Bukti pembayaran sudah tercatat pada faktur ini.');
+ if((i.adjustments??[]).some(x=>same(x.reference,p.reference)))throw new Error('Bukti pembayaran sudah digunakan pada koreksi faktur.');
+ if((i.adjustments??[]).some(x=>x.date>p.date))throw new Error('Tanggal pembayaran mendahului koreksi faktur.');
  return {...i,payments:[...i.payments,{...p,reference:p.reference.trim()}]};
 }
 export function returnAvailable(po:PurchaseOrder,id:string){

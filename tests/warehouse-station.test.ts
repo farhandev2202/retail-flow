@@ -48,7 +48,9 @@ test('history preserves original receipt and excludes finance fields; correction
   assert.equal(o.items[0].receivedGoodQty,20/12);assert.equal(o.items[0].unitPrice,1200);
   assert.equal(o.corrections[0].checkedBy,'Staff B');assert.equal(o.corrections[0].reason,'Salah hitung');
   assert.doesNotThrow(()=>validateWorkspaceTransition(before.state,after.state));
-  const history=projectWarehouseHistory(after.state.orders)[0];assert.equal(history.corrections[0].qty,20/12);assert.equal(history.items[0].goodBase,20);
+  const history=projectWarehouseHistory(after.state.orders)[0];assert.equal(history.corrections[0].qty,20/12);assert.equal(history.items[0].goodBase,20);assert.equal(history.items[0].unitFactor,12);
+  const withRealization=projectWarehouseHistory([{...after.state.orders[0],realizations:[{id:'r1',status:'pending',submittedAt:'2026-12-16T00:00:00Z',checkedBy:'Staff',deliveryNoteNo:'SJ-R',invoiceNumber:'INV-R',invoiceDate:'2026-12-16',original:{subtotal:0,discount:0,tax:0,total:0,items:[]},lines:[],subtotal:1000,discount:0,tax:0,total:1000}]}])[0];
+  assert.equal(withRealization.realizations?.length,1);assert.equal(withRealization.realizations?.[0].invoiceNumber,'INV-R');assert.equal(JSON.stringify(withRealization).includes('paymentTermDays'),false);
   const billed={...o,invoices:[{lines:[{productId:'p',qty:1}]}]};
   assert.equal(projectWarehouseHistory([billed])[0].items[0].canCorrect,false);
   assert.throws(()=>postWarehouseCorrection({read:()=>({revision:3,state:{...state,orders:[billed]}}),save:()=>{throw Error('must not save')}},{...input,revision:3,goodBase:18}),/admin/i);

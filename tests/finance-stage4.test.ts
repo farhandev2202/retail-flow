@@ -14,6 +14,12 @@ const invoice=createInvoice([po],po,{number:'INV',date:'2026-12-15',termDays:14,
 const pay=(i,n,ref)=>recordPayment(i,{date:'2026-12-16',amount:n,reference:ref});
 const adjust=(i,kind,amount,reference,targetReference)=>adjustInvoice(i,{kind,amount,reference,targetReference,date:'2026-12-16',reason:'Bukti supplier'});
 const ws=i=>({products:[],orders:[{...po,invoices:[i]}],supplierTerms:[{supplierId:'s',days:14}]});
+test('payment validation reports the specific cause, including duplicate proof',()=>{
+ const paid=pay(invoice,100,'P1');
+ assert.throws(()=>pay(paid,100,'p1'),/Bukti pembayaran sudah tercatat/);
+ assert.throws(()=>pay(invoice,1001,'P2'),/melebihi sisa tagihan/);
+ assert.throws(()=>recordPayment(invoice,{date:'2026-12-14',amount:100,reference:'P3'}),/Tanggal pembayaran/);
+});
 test('credit reduces debt, refund only settles excess cash, and ledger replays interleaved events',()=>{
  let i=pay(invoice,600,'P1');i=adjust(i,'credit',500,'CN1');assert.deepEqual(invoicePosition(i),{credit:500,netInvoice:500,paid:600,refund:0,balance:0,refundable:100});
  assert.throws(()=>adjust(i,'refund',101,'RF1'));i=adjust(i,'refund',100,'RF1');assert.equal(invoicePosition(i).refundable,0);

@@ -10,6 +10,7 @@ lerna-debug.log*
 node_modules
 dist
 dist-ssr
+.build-exe
 *.local
 
 # Editor directories and files
@@ -29,13 +30,15 @@ dist-ssr
 # Runtime data, credentials and installation-specific files
 .env*
 !.env.retail.example
-!.env.minmax.example
 *.sqlite*
 *.db
 *.db-*
 warehouse.key
 /start-warehouse.bat
 /tests/ui-minmax-analysis-smoke.mjs
+
+# Built release (contains local config/credentials)
+/release/
 
 # Local development session logs
 /snapgent-extension/sessions/

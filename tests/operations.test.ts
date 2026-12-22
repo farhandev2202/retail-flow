@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyReceipt, canCancelOrder, correctReceiptQuantity, stockSummary } from '../src/utils/operations.ts';
+import { applyReceipt, canCancelOrder, correctReceiptQuantity, stockSummary, needsSupplierAttention } from '../src/utils/operations.ts';
 import { calcPOTotals } from '../src/utils/format.ts';
 const p={id:'p',sku:'P',barcode:'001',name:'Barang',category:'Snack',unit:'pcs',buyPrice:100,stock:3,minStock:5,maxStock:20,defaultSupplierId:'s'};
 const line={productId:'p',sku:'P',barcode:'001',name:'Barang',unit:'pcs',unitPrice:100,orderedQty:10};
@@ -33,4 +33,15 @@ test('nominal pricing preserves legacy tax and rejects invalid amounts',()=>{
 test('summary separates stock and estimated reorder',()=>{
  const s=stockSummary([p],[]);
  assert.equal(s.inventoryValue,300);assert.equal(s.estimatedOrder,1700);assert.equal(s.counts.low,1);
+});
+test('retail inventory value uses raw source cost instead of rounded buy price',()=>{
+ const retail={...p,stock:12,minStock:5,maxStock:20,buyPrice:813,retail:{sourcePrice:812.76,active:true,movements:[]}};
+ const s=stockSummary([retail],[]);
+ assert.ok(Math.abs(s.inventoryValue-9753.12)<1e-9);assert.ok(Math.abs(s.estimatedOrder-6502.08)<1e-9);
+});
+test('dashboard attention flag covers damaged qty and returns, not only discrepancy status',()=>{
+ assert.equal(needsSupplierAttention({...order,status:'sent'}),false);
+ assert.equal(needsSupplierAttention({...order,status:'discrepancy'}),true);
+ assert.equal(needsSupplierAttention({...order,status:'partial',items:[{...line,damagedQty:12}]}),true);
+ assert.equal(needsSupplierAttention({...order,replacementReturns:[{id:'r',productId:'p',qty:1,reason:'x',reference:'R1',status:'requested',createdAt:'2026-12-14'}]}),true);
 });

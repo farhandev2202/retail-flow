@@ -22,7 +22,7 @@ export function BackupSettings({manualActions,children}:{manualActions:ReactNode
    else await request('POST','backup-sync',{});
    const next=await request();setStatus(next);
    if(save){setEnabled(next.enabled);setFolder(next.folder);setNotice('Pengaturan backup tersimpan.');}
-   else setNotice(next.busy?'Penyalinan sedang diproses.':'Pemeriksaan backup selesai.');
+   else{const problem=next.driveError||next.localError;if(problem)setError(problem);else setNotice(next.busy?'Penyalinan sedang diproses.':'Pemeriksaan backup selesai.');}
   }catch(e){setError(e instanceof Error?e.message:'Operasi backup gagal.');}
   finally{setBusy(false);}
  };
@@ -45,7 +45,7 @@ export function BackupSettings({manualActions,children}:{manualActions:ReactNode
     <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" aria-label="Aktifkan backup Google Drive" checked={enabled} onChange={e=>setEnabled(e.target.checked)} className="h-4 w-4 shrink-0 accent-[#216B57]"/>Salin backup lokal ke Google Drive</label>
     <label className="block text-xs font-medium">Folder Google Drive pada PC server<input aria-label="Folder Google Drive" value={folder} onChange={e=>setFolder(e.target.value)} disabled={!enabled} required={enabled} maxLength={1024} placeholder="Contoh: G:\My Drive" className="warehouse-field mt-1 disabled:opacity-50"/></label>
     {status?.enabled&&<dl className="settings-facts"><div><dt>Menunggu verifikasi</dt><dd>{status.pending}</dd></div><div><dt>Verifikasi terakhir</dt><dd>{status.lastCopy?formatDateTimeID(status.lastCopy):'Belum ada'}</dd></div></dl>}
-    {status?.driveError&&<p role="alert" className="break-words text-sm text-[#9B2C2C]">{status.driveError}. Backup lokal tetap tersedia.</p>}
+    {status?.driveError&&<p role="alert" className="break-words text-sm text-[#9B2C2C]">{status.driveError.replace(/\.+$/,'')}. Backup lokal tetap tersedia.</p>}
     <div className="flex flex-wrap gap-2"><button type="submit" disabled={busy||!status||status.busy} className="settings-button settings-primary">Simpan pengaturan backup</button><button type="button" disabled={busy||!status?.enabled||status.busy} onClick={()=>void action(false)} className="settings-button">Salin ke Drive sekarang</button></div>
     {(busy||status?.busy)&&<p role="status" className="text-xs text-[#52616E]">Memproses backup...</p>}{notice&&<p role="status" className="text-sm text-[#175E47]">{notice}</p>}{error&&<p role="alert" className="break-words text-sm text-[#9B2C2C]">{error}</p>}
     <details className="settings-details"><summary>Panduan &amp; keamanan Google Drive</summary><div className="mt-2 space-y-2 text-xs text-[#52616E]"><p>Pasang dan login Google Drive for desktop. Pilih folder My Drive yang tersinkronisasi; aplikasi membuat subfolder FarhanDev Retail Backups.</p><p>Gunakan folder privat. File backup tidak dienkripsi oleh aplikasi. Backup lama turut disalin, dan file berbeda dengan nama sama tidak ditimpa.</p><p>Verifikasi folder bukan konfirmasi upload ke cloud Google.</p></div></details>

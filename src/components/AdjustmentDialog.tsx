@@ -13,6 +13,7 @@ export function AdjustmentDialog({invoice,today,enabled,onSave,onClose}:{invoice
  const payment=payments.find(p=>p.reference===target);
  const max=kind==='credit'?position.netInvoice:kind==='refund'?position.refundable:payment?.amount??0;
  const actual=kind==='reverse_payment'?max:Number(amount);
+ const valid=!!enabled&&choices.includes(kind)&&Number.isSafeInteger(actual)&&actual>0&&actual<=max&&!!date&&!!reference.trim()&&!!reason.trim()&&(kind!=='reverse_payment'||!!target);
  useEffect(()=>{const el=ref.current;if(!el)return;const trigger=document.activeElement;el.showModal();return()=>{if(el.open)el.close();if(trigger instanceof HTMLElement&&trigger.isConnected&&!el.contains(trigger))trigger.focus({preventScroll:true});};},[]);
  function submit(e:React.FormEvent){
   e.preventDefault();setError('');
@@ -30,7 +31,7 @@ export function AdjustmentDialog({invoice,today,enabled,onSave,onClose}:{invoice
    <label className="block text-xs">Nomor dokumen / bukti<input aria-label="Bukti koreksi" required maxLength={100} value={reference} onChange={e=>setReference(e.target.value)} className={field}/></label>
    <label className="block text-xs">Alasan<textarea aria-label="Alasan koreksi faktur" required maxLength={500} rows={3} value={reason} onChange={e=>setReason(e.target.value)} className={field}/></label>
    {error&&<p role="alert" className="text-sm text-red-800">{error}</p>}
-   <div className="flex flex-wrap justify-end gap-2"><button type="button" onClick={onClose} className="min-h-11 rounded-md border border-[#BCC8D1] px-4 text-sm">Batal</button><button type="submit" disabled={!enabled||!choices.length||!Number.isSafeInteger(actual)||actual<=0||actual>max} className="min-h-11 rounded-md bg-[#216B57] px-4 text-sm font-medium text-white disabled:opacity-50">Simpan koreksi</button></div>
+   <div className="flex flex-wrap justify-end gap-2"><button type="button" onClick={onClose} className="min-h-11 rounded-md border border-[#BCC8D1] px-4 text-sm">Batal</button><button type="submit" disabled={!valid} className="min-h-11 rounded-md bg-[#216B57] px-4 text-sm font-medium text-white disabled:opacity-50">Simpan koreksi</button></div>
   </form>
  </dialog>;
 }

@@ -1,7 +1,5 @@
 import {execFile} from 'node:child_process';
-import {existsSync,readFileSync} from 'node:fs';
-import {parseEnv} from 'node:util';
-import {resolve} from 'node:path';
+import {existsSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {decodeRetailRows} from './retail-read.ts';
 import {normalizeStockLimitEdit,stockLimitCode,type StockLimits,type StockLimitEdit,type StockLimitAudit} from '../src/utils/stockLimitEdit.ts';
@@ -10,7 +8,6 @@ export type MinMaxWriter={read:(code:string)=>Promise<StockLimits|null>;update:(
 export type MinMaxConnection={cli:string;host:string;port:number;database:string;user:string;password:string};
 const conflict=()=>Error('Konflik versi Min/Max: barang atau nilai sudah berubah. Muat ulang riset sebelum menyimpan.');
 const uncertain=()=>Error('Hasil update belum dapat diverifikasi. Jangan ulangi penyimpanan; muat ulang riset dan periksa riwayat.');
-const localHosts=['localhost','127.0.0.1','::1'];
 
 export function createMinMaxAudit(file:string){
  const db=new DatabaseSync(file);
@@ -51,19 +48,18 @@ export async function editStockLimits(input:unknown,writer:MinMaxWriter,audit:Au
  }catch{try{audit.finish(id,'uncertain');}catch{/* pending remains durable */}throw uncertain();}
 }
 
-// Existing SELECT-only credentials and adapter are not used for mutations.
-const writerEnv=resolve(process.cwd(),'.env.minmax.local');
+// Min/Max edit uses the same MySQL account and connection as the retail catalog.
+export function resolveMinMaxWriterConfig(e:NodeJS.ProcessEnv):MinMaxConnection|null{
+ const cli=e.TESTER_RETAIL_CLI,host=e.TESTER_RETAIL_HOST,database=e.TESTER_RETAIL_DATABASE,user=e.TESTER_RETAIL_USER;
+ if(!cli||!host||!database||!user)return null;
+ const port=Number(e.TESTER_RETAIL_PORT||3306);
+ if(!Number.isInteger(port)||port<1||port>65535||!existsSync(cli))return null;
+ return {cli,host,port,database,user,password:e.TESTER_RETAIL_PASSWORD??''};
+}
 export function configuredMinMaxWriter():MinMaxWriter|null{
  if(process.env.TESTER_DATA_DIR)return null;
- const e=process.env;
- const local=existsSync(writerEnv)?parseEnv(readFileSync(writerEnv,'utf8')):{};
- const enabled=local.TESTER_MINMAX_ENABLED??e.TESTER_MINMAX_ENABLED;
- const user=local.TESTER_MINMAX_USER??e.TESTER_MINMAX_USER;
- const password=local.TESTER_MINMAX_PASSWORD??e.TESTER_MINMAX_PASSWORD;
- if(enabled!=='1'||!user||!password||user==='root'||user===e.TESTER_RETAIL_USER||!e.TESTER_RETAIL_CLI||!e.TESTER_RETAIL_HOST||!localHosts.includes(e.TESTER_RETAIL_HOST)||!e.TESTER_RETAIL_DATABASE)return null;
- const port=Number(e.TESTER_RETAIL_PORT||3306);
- if(!Number.isInteger(port)||port<1||port>65535||!existsSync(e.TESTER_RETAIL_CLI))return null;
- return createMysqlMinMaxWriter({cli:e.TESTER_RETAIL_CLI,host:e.TESTER_RETAIL_HOST,port,database:e.TESTER_RETAIL_DATABASE,user,password});
+ const c=resolveMinMaxWriterConfig(process.env);
+ return c?createMysqlMinMaxWriter(c):null;
 }
 const hex=(v:string)=>"CONVERT(X'"+Buffer.from(v,'utf8').toString('hex')+"' USING utf8mb4)";
 const sqlDecimal=(v:string|null)=>v===null?'NULL':v;

@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import type {OrderRealization,Product,PurchaseOrder} from '../types/inventory';
 import {itemBaseUnit,itemFactor,orderBaseQuantity} from '../utils/units';
 import {jakartaDate} from '../utils/dates';
+import {formatDateTimeID} from '../utils/format';
 import {evaluateSuppliers,realizationComparison} from '../utils/supplierEvaluation';
 import {realizationLineAmount,realizationScanMatch,type RealizationLineInput} from '../utils/realizationReceipt';
 
@@ -31,12 +32,12 @@ function printRealization(order:PurchaseOrder,r:OrderRealization){
  doc.body.append(table);
  add('p','PO awal: '+money(r.original.total)+' | Subtotal: '+money(r.subtotal)+' | Diskon: '+money(r.discount)+' | Pajak: '+money(r.tax));
  add('h2','Total aktual: '+money(r.total)+' | Selisih: '+money(r.total-r.original.total));
- add('p','Diajukan: '+r.submittedAt+' | Ditinjau: '+(r.reviewedAt??'-')+' | Catatan: '+(r.reviewReason??'-'));
+ add('p','Diajukan: '+formatDateTimeID(r.submittedAt)+' | Ditinjau: '+(r.reviewedAt?formatDateTimeID(r.reviewedAt):'-')+' | Catatan: '+(r.reviewReason??'-'));
  w.focus();w.print();
 }
 export function RealizationDetails({order,r}:{order:PurchaseOrder;r:OrderRealization}){
  return <section className="space-y-3 rounded-md border bg-white p-3">
- <div className="flex flex-wrap items-center justify-between gap-2"><div><strong>{order.poNumber} - {order.supplierName}</strong><p className="text-sm">{statusLabel[r.status]} | Faktur {r.invoiceNumber} | {r.invoiceDate}</p><p className="text-sm">Gudang: {r.checkedBy} | Admin: {r.reviewedBy??'-'} | {r.reviewReason}</p><p className="text-xs">{r.submittedAt} {r.reviewedAt?' / '+r.reviewedAt:''}</p></div><button className={button} onClick={()=>printRealization(order,r)}>Cetak / Simpan PDF</button></div>
+ <div className="flex flex-wrap items-center justify-between gap-2"><div><strong>{order.poNumber} - {order.supplierName}</strong><p className="text-sm">{statusLabel[r.status]} | Faktur {r.invoiceNumber} | {r.invoiceDate}</p><p className="text-sm">Gudang: {r.checkedBy} | Admin: {r.reviewedBy??'-'} | {r.reviewReason}</p><p className="text-xs">{formatDateTimeID(r.submittedAt)}{r.reviewedAt?' / '+formatDateTimeID(r.reviewedAt):''}</p></div><button className={button} onClick={()=>printRealization(order,r)}>Cetak / Simpan PDF</button></div>
  <div className="flex flex-wrap gap-5 text-sm"><span>PO awal: <b>{money(r.original.total)}</b></span><span>Aktual: <b>{money(r.total)}</b></span><span>Selisih: <b>{money(r.total-r.original.total)}</b></span></div>
  <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr>{['Barang','PO awal','Baik','Rusak','Kurang','Tambah','Nilai awal','Aktual','Alasan'].map(t=><th className="border-b p-2" key={t}>{t}</th>)}</tr></thead><tbody>{realizationComparison(r).map(l=><tr key={l.productId}>{[l.name,l.ordered+' '+l.unit,l.good,l.damaged,l.shortage,l.additional,money(l.originalValue),money(l.finalValue),l.reason||'-'].map((v,i)=><td className="border-b p-2" key={i}>{v}</td>)}</tr>)}</tbody></table></div>
  </section>;
@@ -59,9 +60,9 @@ export function WarehouseRealization({request,onActivityChange}:{request:Request
   window.addEventListener('beforeunload',warn);
   return()=>window.removeEventListener('beforeunload',warn);
  },[order,busy]);
- const run=async(fn:()=>Promise<void>)=>{if(lock.current)return;lock.current=true;setBusy(true);setError('');try{await fn();}catch(e){setError(e instanceof Error?e.message:'Permintaan gagal.');}finally{lock.current=false;setBusy(false);}};
+ const run=async(fn:()=>Promise<void>)=>{if(lock.current)return;lock.current=true;setBusy(true);setError('');setNotice('');try{await fn();}catch(e){setError(e instanceof Error?e.message:'Permintaan gagal.');}finally{lock.current=false;setBusy(false);}};
  const load=()=>run(async()=>{setData(await request('realization') as Snapshot);setOrder(undefined);setMatches([]);});
- const select=(o:PurchaseOrder)=>{setOrder(o);setEntries(initialEntries(o));const r=o.realizations?.at(-1);setMeta({checkedBy:r?.checkedBy??'',deliveryNoteNo:r?.deliveryNoteNo??'',invoiceNumber:r?.invoiceNumber??'',invoiceDate:r?.invoiceDate??jakartaDate(),discount:r?.discount??o.discount??0,tax:r?.tax??o.taxAmount??(o.includeTax?Math.round(o.items.reduce((n,i)=>n+i.unitPrice*i.orderedQty,0)*.11):0)});setMatches([]);setQuery('');};
+ const select=(o:PurchaseOrder)=>{setNotice('');setOrder(o);setEntries(initialEntries(o));const r=o.realizations?.at(-1);setMeta({checkedBy:r?.checkedBy??'',deliveryNoteNo:r?.deliveryNoteNo??'',invoiceNumber:r?.invoiceNumber??'',invoiceDate:r?.invoiceDate??jakartaDate(),discount:r?.discount??o.discount??0,tax:r?.tax??o.taxAmount??(o.includeTax?Math.round(o.items.reduce((n,i)=>n+i.unitPrice*i.orderedQty,0)*.11):0)});setMatches([]);setQuery('');};
  const update=(id:string,patch:Partial<Entry>)=>setEntries(old=>old.map(l=>l.productId===id?{...l,...patch}:l));
  const search=()=>run(async()=>{
  const code=query.trim().toLowerCase();
@@ -79,7 +80,7 @@ export function WarehouseRealization({request,onActivityChange}:{request:Request
  const add=(p:Product,factor=1)=>{
   const existing=entries.find(e=>e.productId===p.id),goodBase=(existing?.goodBase??0)+factor;
   if(!Number.isSafeInteger(goodBase)){setError('Qty terlalu besar.');return;}
-  setEntries(old=>existing?old.map(e=>e.productId===p.id?{...e,goodBase}:e):[...old,{productId:p.id,name:p.name,unit:p.unit,expected:0,goodBase,damagedBase:0,basePrice:0,reason:''}]);
+  setEntries(old=>existing?old.map(e=>e.productId===p.id?{...e,goodBase}:e):[...old,{productId:p.id,name:p.name,unit:p.unit,expected:0,goodBase,damagedBase:0,basePrice:p.buyPrice??0,reason:''}]);
   setMatches([]);setQuery('');
  };
  let subtotal:number;
@@ -90,11 +91,12 @@ export function WarehouseRealization({request,onActivityChange}:{request:Request
  {!order&&data?.orders.map(o=>{const r=o.realizations?.at(-1);return <div className="space-y-2" key={o.id}>{(!r||r.status==='returned')&&<button className={button} disabled={busy} onClick={()=>select(o)}>{o.poNumber} - {o.supplierName} - {r?'Revisi':'Periksa barang'}</button>}{r&&<RealizationDetails order={o} r={r}/>}</div>})}
  {!order&&data?.orders.length===0&&<p>Tidak ada PO yang tersedia.</p>}
  {order&&<form inert={busy} className="space-y-3 rounded-md border bg-white p-3" onSubmit={e=>{e.preventDefault();void submit();}}><h2 className="font-semibold">{order.poNumber} - {order.supplierName}</h2>
+ {(()=>{const last=order.realizations?.at(-1);return last?.status==='returned'&&last.reviewReason?<p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">Catatan admin ({last.reviewedBy||'admin'}, {last.reviewedAt?formatDateTimeID(last.reviewedAt):'-'}): {last.reviewReason}</p>:null;})()}
  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">{(['checkedBy','deliveryNoteNo','invoiceNumber','invoiceDate'] as const).map((k,i)=><label key={k} className="text-sm">{['Petugas gudang','Surat jalan','Nomor faktur','Tanggal faktur'][i]}<input className={field} required type={k==='invoiceDate'?'date':'text'} value={meta[k]} onChange={e=>setMeta(m=>({...m,[k]:e.target.value}))}/></label>)}</div>
  <div className="flex flex-wrap items-end gap-2"><label className="text-sm">Scan barcode / cari SKU atau nama<input value={query} className={field} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();void search();}}}/></label><button type="button" className={button} disabled={busy||!query.trim()} onClick={()=>void search()}>Scan / cari barang</button></div>
  {matches.map(p=><button type="button" className={button} key={p.id} onClick={()=>add(p)}>{p.name} | {p.sku} | Stok {p.stock} {p.unit}</button>)}
  <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr>{['Barang','PO (satuan dasar)','Qty baik','Qty rusak','Harga / satuan harga','Alasan selisih',''].map(t=><th className="p-2 border-b" key={t}>{t}</th>)}</tr></thead><tbody>{entries.map(l=><tr key={l.productId}><td className="p-2">{l.name} ({l.unit})</td><td className="p-2">{l.expected}</td>{(['goodBase','damagedBase','basePrice'] as const).map((k,i)=><td key={k} className="p-2"><input aria-label={['Qty baik','Qty rusak','Harga'][i]+' '+l.name} className={field+' min-w-24'} type="number" min="0" step="1" required value={l[k]} onChange={e=>update(l.productId,{[k]:Number(e.target.value)})}/>{k==='basePrice'&&<span className="block text-xs">per {l.priceFactor??1} {l.unit}</span>}</td>)}<td className="p-2"><input aria-label={'Alasan '+l.name} className={field+' min-w-40'} value={l.reason} onChange={e=>update(l.productId,{reason:e.target.value})}/></td><td>{l.expected===0&&<button type="button" className={button} onClick={()=>setEntries(old=>old.filter(x=>x.productId!==l.productId))}>Hapus</button>}</td></tr>)}</tbody></table></div>
- <div className="flex flex-wrap items-end gap-3">{(['discount','tax'] as const).map(k=><label key={k} className="text-sm">{k==='discount'?'Diskon':'Pajak'}<input className={field} type="number" required min="0" step="1" value={meta[k]} onChange={e=>setMeta(m=>({...m,[k]:Number(e.target.value)}))}/></label>)}<strong>Total aktual: {money(subtotal-meta.discount+meta.tax)}</strong><button type="submit" disabled={busy} className={primary}>Kirim ke admin</button></div></form>}
+ <div className="flex flex-wrap items-end gap-3">{(['discount','tax'] as const).map(k=><label key={k} className="text-sm">{k==='discount'?'Diskon':'Pajak'}<input className={field} type="number" required min="0" step="1" value={meta[k]} onChange={e=>setMeta(m=>({...m,[k]:Number(e.target.value)}))}/></label>)}<strong>Total aktual: {money(subtotal-meta.discount+meta.tax)}</strong><button type="submit" disabled={busy} className={primary}>Kirim ke admin</button></div><p className="text-xs text-[#52616E]">Nominal dibulatkan sekali per baris ke rupiah penuh; harga diisi sesuai satuan harga yang tertulis.</p></form>}
  </section>;
 }
 export function AdminRealization({orders,enabled,onRefresh}:{orders:PurchaseOrder[];enabled:boolean;onRefresh:()=>Promise<void>}){

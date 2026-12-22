@@ -38,6 +38,7 @@ import {orderBaseQuantity} from './utils/units';
 import { applyReceipt, canCancelOrder, correctReceiptQuantity, canReceiveOrder } from './utils/operations';
 import type { SelectedOrderItem } from './utils/workflow';
 import { downloadWorkspace, useWorkspaceDatabase } from './utils/workspaceDatabase';
+import {formatSyncedAt} from './utils/syncFreshness';
 
 
 export function App() {
@@ -94,6 +95,11 @@ export function App() {
     const t = setTimeout(() => setToast(null), 3500);
     return () => clearTimeout(t);
   }, [toast]);
+  useEffect(() => {
+    if (workspace.mode !== 'ready') return;
+    const t = setTimeout(() => setToast(null), 0);
+    return () => clearTimeout(t);
+  }, [workspace.mode]);
 
   const waitingCount = orders.filter(canReceiveOrder).length;
 
@@ -278,6 +284,7 @@ export function App() {
             <div className="min-w-0"><p className="max-w-[55vw] break-words font-semibold">{profile.companyName}</p><p className="text-xs text-[#52616E]">{profile.branch||'Retail Workbench'}</p></div>
           </div>
           <span role="status" className={'workspace-state '+(workspace.mode==='ready'?'workspace-state-ready':'workspace-state-pending')}>{workspace.mode==='ready'?'SQLite lokal':workspace.mode==='saving'?'Menyimpan ke SQLite…':'SQLite belum siap'}</span>
+          {workspace.mode==='ready'&&workspace.lastSyncedAt>0&&<span role="status" className={'text-xs '+(workspace.stale?'font-medium text-[#7C460C]':'text-[#52616E]')}>{workspace.stale?'Data mungkin tertinggal · ':'Sinkron '}{formatSyncedAt(workspace.lastSyncedAt)}</span>}
         </div>
         <nav aria-label="Menu utama" className="workspace-nav mx-auto max-w-[1800px] px-3 sm:px-6">
           {navItems.map(({id,label,icon:Icon,badge}) => <button key={id} type="button" disabled={workspace.mode==='connecting'||workspace.mode==='saving'||validatingPO} aria-current={activeTab===id?'page':undefined} onClick={()=>{navigate(id);if(id!=='warehouse')setActiveReceivingPOId(null);if(id==='finance'){setFinancePO(undefined);setFinanceTab('invoices');}}} className={'workspace-nav-item '+(activeTab===id?'workspace-nav-active':'')}><Icon className="h-4 w-4" aria-hidden="true"/>{label}{!!badge&&<span className="text-xs tabular-nums">({badge})</span>}</button>)}

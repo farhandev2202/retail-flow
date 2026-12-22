@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Product, PurchaseOrder, SupplierTerm, CompanyProfile } from '../types/inventory';
+import { canAutoSyncWorkspace, isStale, SYNC_INTERVAL_MS } from './syncFreshness';
 
 import type {SupplierStockParameters} from './minMaxAnalysis';
 type Workspace={products:Product[];orders:PurchaseOrder[];supplierTerms?:SupplierTerm[];companyProfile?:CompanyProfile;stockParameters?:SupplierStockParameters[]};
@@ -28,6 +29,8 @@ export function useWorkspaceDatabase(state:Workspace,replace:(state:Workspace)=>
  const [mode,setMode]=useState<Mode>('connecting');
  const [backupNames,setBackupNames]=useState<string[]>([]);
  const [message,setMessage]=useState('Memuat database SQLite lokal.');
+ const [lastSyncedAt,setLastSyncedAt]=useState(0);
+ const [clock,setClock]=useState(()=>Date.now());
  function fail(error:unknown){
   const msg=error instanceof Error?error.message:'Database tidak tersedia.';
   setMode(msg.includes('Konflik')?'conflict':'error');setMessage(msg);
@@ -35,14 +38,14 @@ export function useWorkspaceDatabase(state:Workspace,replace:(state:Workspace)=>
  function accept(remote:RemoteWorkspace){
   if(!remote.state)throw new Error('Database belum berisi data.');
   revision.current=remote.revision;baseline.current=serializeWorkspace(remote.state);setSavedPayload(baseline.current);
-  localStorage.setItem(preference,'1');localStorage.setItem(authoritative,'1');setMode('ready');setMessage('SQLite aktif. Perubahan disimpan otomatis.');
+  localStorage.setItem(preference,'1');localStorage.setItem(authoritative,'1');setMode('ready');setMessage('SQLite aktif. Perubahan disimpan otomatis.');setLastSyncedAt(Date.now());
  }
  useEffect(()=>{
   let cancelled=false;
   request<RemoteWorkspace>('GET').then(remote=>{
    if(cancelled)return;
    if(!remote.state){setMode('error');setMessage('Database transaksi belum siap.');return;}
-   revision.current=remote.revision;baseline.current=serializeWorkspace(remote.state);setSavedPayload(baseline.current);replace(remote.state);setMode('ready');setMessage('SQLite aktif. Data dimuat dari database.');
+   revision.current=remote.revision;baseline.current=serializeWorkspace(remote.state);setSavedPayload(baseline.current);replace(remote.state);setMode('ready');setMessage('SQLite aktif. Data dimuat dari database.');setLastSyncedAt(Date.now());
   }).catch(error=>{if(!cancelled){setMode('error');setMessage(error instanceof Error?error.message:'Database tidak tersedia.');}});
   return()=>{cancelled=true;};
  },[replace]);
@@ -86,11 +89,29 @@ export function useWorkspaceDatabase(state:Workspace,replace:(state:Workspace)=>
   }catch(error){fail(error);}finally{busy.current=false;}
  }
  useEffect(()=>{
+  const sync=async()=>{
+   if(!canAutoSyncWorkspace({busy:busy.current,pending:payload!==baseline.current,mode}))return;
+   try{
+    const remote=await request<RemoteWorkspace>('GET');
+    if(!remote.state)return;
+    if(remote.revision!==revision.current&&payload===baseline.current){
+     revision.current=remote.revision;baseline.current=serializeWorkspace(remote.state);setSavedPayload(baseline.current);replace(remote.state);
+    }
+    setLastSyncedAt(Date.now());
+   }catch{/* keep lastSyncedAt so the stale indicator stays visible */}
+  };
+  const resume=()=>{setClock(Date.now());if(document.visibilityState==='visible')void sync();};
+  const timer=setInterval(resume,SYNC_INTERVAL_MS);
+  document.addEventListener('visibilitychange',resume);
+  window.addEventListener('focus',resume);
+  return()=>{clearInterval(timer);document.removeEventListener('visibilitychange',resume);window.removeEventListener('focus',resume);};
+ },[mode,payload,replace]);
+ useEffect(()=>{
   if(mode!=='ready'||payload===baseline.current||busy.current)return;
   const timer=setTimeout(()=>{
    busy.current=true;setMode('saving');
    request<RemoteWorkspace>('PUT','/api/workspace',{revision:revision.current,state:JSON.parse(payload)}).then(remote=>{
-    revision.current=remote.revision;baseline.current=payload;setSavedPayload(payload);setMode('ready');setMessage('Perubahan tersimpan di SQLite.');
+    revision.current=remote.revision;baseline.current=payload;setSavedPayload(payload);setMode('ready');setMessage('Perubahan tersimpan di SQLite.');setLastSyncedAt(Date.now());
    }).catch(error=>{const msg=error instanceof Error?error.message:'Penyimpanan gagal.';setMode(msg.includes('Konflik')?'conflict':'error');setMessage(msg+' Unduh backup JSON sebelum memuat ulang.');}).finally(()=>{busy.current=false;});
   },200);
   return()=>clearTimeout(timer);
@@ -102,5 +123,5 @@ export function useWorkspaceDatabase(state:Workspace,replace:(state:Workspace)=>
   return()=>window.removeEventListener('beforeunload',warn);
  },[mode,payload]);
  const pending=mode==='ready'&&payload!==savedPayload;
- return {mode:pending?'saving' as const:mode,message:pending?'Menunggu penyimpanan SQLite...':message,connect,load,backup,backupNames,listBackups,restore};
+ return {mode:pending?'saving' as const:mode,message:pending?'Menunggu penyimpanan SQLite...':message,connect,load,backup,backupNames,listBackups,restore,lastSyncedAt,stale:isStale(lastSyncedAt,clock)};
 }

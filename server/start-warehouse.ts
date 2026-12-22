@@ -11,5 +11,5 @@ mkdirSync(root,{recursive:true});
 const file=join(root,'warehouse.key');
 if(!existsSync(file))writeFileSync(file,randomBytes(24).toString('base64url'),{flag:'wx',mode:0o600});
 const key=readFileSync(file,'utf8').trim();
-const server=createWarehouseServer({host,port,key,dbFile:join(root,'tester.sqlite'),distDir:'dist'});
+const server=createWarehouseServer({host,port,key,pin:process.env.WAREHOUSE_PIN,dbFile:join(root,'tester.sqlite'),distDir:'dist'});
 server.listen(port,host,()=>console.log('Warehouse station: http://'+host+':'+port+'/warehouse (key stored locally)'));

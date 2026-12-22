@@ -58,7 +58,7 @@ export function MinMaxEditor({row,suggestion,enabled,onClose,onSaved}:Props){
      <div><p className="text-xs text-[#52616E]">Saran Min / Max</p><p className="text-lg font-semibold text-[#175E47] tabular-nums">{hasSuggestion?pair(suggestion.min,suggestion.max):'-'}</p><p className="text-xs">{row.unit}</p></div>
     </div>
     {writeAccess==='loading'&&<p role="status" className="text-sm text-[#52616E]">Memeriksa akses edit...</p>}
-    {writeAccess==='disabled'&&<p role="status" className="rounded-md bg-[#F4F6F8] p-3 text-sm text-[#52616E]">Akses edit MySQL belum aktif. Data hanya dapat dilihat.</p>}
+    {writeAccess==='disabled'&&<p role="status" className="rounded-md bg-[#F4F6F8] p-3 text-sm text-[#52616E]">Edit Min/Max MySQL tidak tersedia pada sesi ini. Data hanya dapat dilihat.</p>}
     {!review?<section aria-label="Nilai Min Max baru" className="space-y-3">
      <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">Nilai baru ({row.unit})</h3><button type="button" className="settings-button" disabled={!canEdit||!hasSuggestion} onClick={()=>{setMin(String(suggestion.min));setMax(String(suggestion.max));setError('');}}>Gunakan saran</button></div>
      <div className="grid grid-cols-2 gap-3">

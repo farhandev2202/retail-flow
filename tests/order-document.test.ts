@@ -5,7 +5,7 @@ const order={id:'p',poNumber:'PO-1',supplierId:'s',supplierName:'A & B',status:'
 test('PO document has isolated markup, draft status, amounts and escaped input',()=>{
  const html=orderDocumentHtml(order,{companyName:'Toko & Co',address:'',contact:''});
  assert.ok(html.includes('PURCHASE ORDER'));assert.ok(html.includes('DRAFT'));assert.ok(html.includes('Toko &amp; Co'));assert.ok(html.includes('&lt;script&gt;'));assert.ok(!html.includes('<script>'));
- assert.ok(html.includes('12 pcs'));assert.ok(html.includes('950'));
+ assert.ok(html.includes('12 pcs'));assert.ok(html.includes('950'));assert.ok(html.includes('<th>Keterangan</th>'));assert.ok(html.includes('<td>Isi 12 pcs</td>'));
  const txt=orderDocumentText(order);assert.ok(txt.includes(orderDocumentNumber(order)));assert.ok(txt.includes('2 box'));assert.ok(txt.includes('950'));
 });
 
@@ -27,6 +27,19 @@ test('PDF version includes document content and does not depend on receiving det
  assert.notEqual(orderDocumentVersion({...order,items:[{...order.items[0],unitPrice:600}]}),version);
  assert.notEqual(orderDocumentVersion({...order,paymentTermDays:30}),version);
  assert.equal(orderDocumentVersion({...order,items:[{...order.items[0],receivedGoodQty:1}]}),version);
+});
+
+test('cancelled PO document shows reason and date, escapes it and omits signature block',()=>{
+ const cancelled={...order,status:'cancelled',cancelReason:'Supplier <tidak> bisa',cancelledAt:'2026-12-20T03:00:00Z'};
+ const html=orderDocumentHtml(cancelled);
+ assert.ok(html.includes('DIBATALKAN'));
+ assert.ok(html.includes('Supplier &lt;tidak&gt; bisa'));
+ assert.ok(html.includes('20/12/2026'));
+ assert.ok(!html.includes('<section class="sign">'));
+ const txt=orderDocumentText(cancelled);
+ assert.ok(txt.includes('Alasan pembatalan: Supplier <tidak> bisa'));
+ assert.ok(txt.includes('Dibatalkan: 20/12/2026'));
+ assert.notEqual(orderDocumentVersion(cancelled),orderDocumentVersion({...cancelled,cancelReason:'lain'}));
 });
 
 test('PO displays barcode only, falling back to SKU if barcode is absent',()=>{

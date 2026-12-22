@@ -1,6 +1,7 @@
 import type { POItem, Product, PurchaseOrder, ReceivingLog } from '../types/inventory.ts';
 import { openOrderIndex,indexedOpenQuantity,recommendedFromOpen } from './workflow.ts';
 import { itemBaseUnit, itemFactor, orderBaseQuantity, baseToOrderQuantity,remainingBaseQuantity } from './units.ts';
+import { classifyStock } from './stockClassification.ts';
 
 type ReceiptMeta = Pick<ReceivingLog,'checkedBy'|'deliveryNoteNo'|'summaryNote'>;
 const good = (i:POItem) => i.receivedGoodQty ?? 0;
@@ -46,12 +47,14 @@ export function stockSummary(products:Product[],orders:PurchaseOrder[]){
  const counts={empty:0,low:0,safe:0,full:0,over:0,invalid:0};
  let inventoryValue=0,estimatedOrder=0;
  const index=openOrderIndex(orders);
- for(const p of products){
-   const valid=[p.stock,p.minStock,p.maxStock].every(n=>Number.isSafeInteger(n)&&n>=0)&&p.maxStock>=p.minStock;
-   const flag=!valid?'invalid':p.stock===0?'empty':p.stock>p.maxStock?'over':p.stock===p.maxStock?'full':p.stock<=p.minStock?'low':'safe';
+  for(const p of products){
+   const flag=classifyStock(p.stock,p.minStock,p.maxStock);
+   const valid=flag!=='invalid';
    counts[flag]++;
-   if(p.stock>0&&p.buyPrice>=0)inventoryValue+=p.stock*p.buyPrice;
-   if(valid)estimatedOrder+=recommendedFromOpen(p,indexedOpenQuantity(p,index))*p.buyPrice;
- }
- return {counts,inventoryValue,estimatedOrder};
+    const unitCost=Number.isFinite(p.retail?.sourcePrice)?p.retail!.sourcePrice:p.buyPrice;
+    if(p.stock>0&&unitCost>=0)inventoryValue+=p.stock*unitCost;
+    if(valid)estimatedOrder+=recommendedFromOpen(p,indexedOpenQuantity(p,index))*unitCost;
+  }
+  return {counts,inventoryValue,estimatedOrder};
 }
+export const needsSupplierAttention=(o:PurchaseOrder)=>o.status==='discrepancy'||o.items.some(i=>(i.damagedQty??0)>0)||(o.replacementReturns?.length??0)>0;

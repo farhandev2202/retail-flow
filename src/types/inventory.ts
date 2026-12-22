@@ -111,11 +111,15 @@ export interface PurchaseOrder {
   receivingLog?: ReceivingLog;
 }
 
+export interface WarehouseRealizationSummary {
+ id:string;status:OrderRealization['status'];invoiceNumber:string;invoiceDate:string;checkedBy:string;deliveryNoteNo:string;subtotal:number;discount:number;tax:number;total:number;submittedAt:string;reviewedBy?:string;reviewedAt?:string;reviewReason?:string;
+}
 export interface WarehouseHistoryOrder {
  documentHeader?:DocumentHeader;
  id:string;poNumber:string;supplierName:string;status:POStatus;
  totals:{subtotal:number;discount:number;tax:number;total:number};
  receipts:ReceivingLog[];
  corrections:NonNullable<PurchaseOrder['corrections']>;
- items:{productId:string;name:string;sku:string;unit:string;baseUnit:string;goodBase:number;damagedBase:number;orderedBase:number;unitPrice:number;lineTotal:number;goodValue:number;minGoodBase:number;canCorrect:boolean;lockReason:string}[];
+ realizations?:WarehouseRealizationSummary[];
+ items:{productId:string;name:string;sku:string;unit:string;baseUnit:string;unitFactor:number;goodBase:number;damagedBase:number;orderedBase:number;unitPrice:number;lineTotal:number;goodValue:number;minGoodBase:number;canCorrect:boolean;lockReason:string}[];
 }

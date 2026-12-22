@@ -68,6 +68,9 @@ export function PurchaseOrderList({
   const [search, setSearch] = useState('');
   const [notice,setNotice]=useState('');
   const [revisionId,setRevisionId]=useState<string|null>(null);
+  const [cancelId,setCancelId]=useState<string|null>(null);
+  const [cancelReason,setCancelReason]=useState('');
+  const [cancelError,setCancelError]=useState('');
 
   const filtered = useMemo(() => {
     return orders.filter((po) => {
@@ -146,9 +149,9 @@ export function PurchaseOrderList({
       <div className="overflow-hidden rounded-lg border border-[#DCE2E7] bg-white">
         {filtered.length === 0 ? (
           <div className="p-10 text-center">
-            <p className="text-sm font-medium text-[#202D35]">Tidak ada Purchase Order ditemukan</p>
+            <p className="text-sm font-medium text-[#202D35]">{orders.length === 0 ? 'Belum ada Purchase Order' : 'Tidak ada Purchase Order yang cocok'}</p>
             <p className="mt-1 text-xs text-[#52616E]">
-              Coba ubah filter status atau buat Purchase Order baru.
+              {orders.length === 0 ? 'Klik "Buat PO Baru" untuk mulai membuat pesanan ke supplier.' : 'Ubah filter status atau kata pencarian untuk melihat PO lain.'}
             </p>
           </div>
         ) : (
@@ -231,7 +234,7 @@ export function PurchaseOrderList({
 
       {/* PO Detail Drawer / Modal */}
       {activePO && (
-        <ModalSurface labelledBy="po-detail-title" drawer busy={busy} onClose={()=>{setNotice('');setRevisionId(null);onSelectPO(null);}}>
+        <ModalSurface labelledBy="po-detail-title" drawer busy={busy} onClose={()=>{setNotice('');setRevisionId(null);setCancelId(null);setCancelReason('');setCancelError('');onSelectPO(null);}}>
           <div className="flex h-[100dvh] min-h-0 w-full flex-col overflow-hidden">
             <div className="flex items-center justify-between border-b border-[#DCE2E7] bg-[#F7F9FA] px-5 py-4">
               <div>
@@ -244,10 +247,10 @@ export function PurchaseOrderList({
                 <p className="mt-0.5 text-xs text-[#52616E]">{activePO.supplierName}</p>
               </div>
               <div className="flex items-center gap-1.5">
-                <button type="button" className="min-h-10 rounded-md border px-2 text-xs" onClick={async()=>{try{await navigator.clipboard.writeText(orderDocumentText(activePO,documentHeader));setNotice('Ringkasan PO disalin.');}catch{setNotice('Tidak dapat menyalin otomatis. Gunakan dokumen cetak.');}}}>Salin PO</button>
+                <button type="button" className="min-h-10 rounded-md border px-2 text-xs" onClick={async()=>{try{await navigator.clipboard.writeText(orderDocumentText(activePO,documentHeader));setNotice('Ringkasan PO disalin.');}catch{setNotice('Tidak dapat menyalin otomatis. Gunakan dokumen cetak.');}}}>Salin ringkasan PO</button>
                 <button
                   type="button"
-                  onClick={() => {setNotice('');setRevisionId(null);onSelectPO(null);}}
+                  onClick={() => {setNotice('');setRevisionId(null);setCancelId(null);setCancelReason('');setCancelError('');onSelectPO(null);}}
                   aria-label="Tutup detail"
                   className="flex h-10 w-10 items-center justify-center rounded-md text-[#52616E] hover:bg-[#DCE2E7]/60 hover:text-[#202D35]"
                 >
@@ -386,7 +389,7 @@ export function PurchaseOrderList({
             <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-[#DCE2E7] bg-[#F7F9FA] px-5 py-3.5">
               {activePO.items.some(i=>(i.receivedGoodQty??0)>0)&&<button type="button" className="min-h-11 rounded-md border px-3 text-sm" onClick={()=>onOpenFinance(activePO.id)}>Faktur supplier</button>}
               {canReviseSentOrder(activePO)&&revisionId!==activePO.id&&<button type="button" disabled={!revisionEnabled} onClick={()=>setRevisionId(activePO.id)} className="min-h-11 rounded-md border border-[#BCC8D1] px-3 text-sm disabled:opacity-50">Koreksi PO</button>}
-              {canCancelOrder(activePO)&&<button type="button" className="mr-auto min-h-11 rounded-md border border-red-300 px-3 text-sm text-red-800" onClick={()=>{const reason=window.prompt('Alasan pembatalan PO');if(reason?.trim())onCancelPO(activePO.id,reason);}}>Batalkan PO</button>}
+              {canCancelOrder(activePO)&&<button type="button" className="mr-auto min-h-11 rounded-md border border-red-300 px-3 text-sm text-red-800" onClick={()=>{setCancelId(activePO.id);setCancelReason('');setCancelError('');}}>Batalkan PO</button>}
               {activePO.status === 'draft' && (
                 <button
                   type="button"
@@ -413,6 +416,12 @@ export function PurchaseOrderList({
                 </button>
               )}
             </div>
+            {cancelId===activePO.id&&<form onSubmit={e=>{e.preventDefault();if(!cancelReason.trim()){setCancelError('Alasan pembatalan wajib diisi.');return;}onCancelPO(activePO.id,cancelReason.trim());setNotice('');setCancelId(null);setCancelReason('');setCancelError('');}} className="space-y-2 border-t border-[#DCE2E7] p-4">
+              <label className="block text-xs font-medium text-[#9B2C2C]">Alasan pembatalan PO<textarea required maxLength={500} rows={2} value={cancelReason} onChange={e=>{setCancelReason(e.target.value);setCancelError('');}} className="warehouse-field mt-1"/></label>
+              {cancelError&&<p role="alert" className="text-sm text-[#9B2C2C]">{cancelError}</p>}
+              {!cancelReason.trim()&&<p role="status" className="text-xs text-[#7C460C]">Alasan pembatalan wajib diisi sebelum konfirmasi.</p>}
+              <div className="flex flex-wrap gap-2"><button type="submit" disabled={!cancelReason.trim()} className="min-h-11 rounded-md bg-[#9B2C2C] px-4 text-sm font-medium text-white disabled:opacity-50">Konfirmasi batalkan PO</button><button type="button" onClick={()=>{setCancelId(null);setCancelError('');}} className="min-h-11 rounded-md border border-[#BCC8D1] px-4 text-sm">Batal</button></div>
+            </form>}
           </div>
         </ModalSurface>
       )}

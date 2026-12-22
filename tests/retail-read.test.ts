@@ -20,8 +20,24 @@ test('sales query counts only completed, non-held sales within the inclusive dat
  assert.throws(()=>retailSalesQuery("2026-01-01' OR 1=1",'2026-12-14'));
  assert.throws(()=>retailSalesQuery('2026-12-15','2026-12-14'));
 });
-test('retail summary preserves decimals, computes movement and invalid master',()=>{
- const rows=[{code:'001',barcode:'001',name:'Kopi',supplierCode:'S',supplier:'Supplier',unit:'pcs',factor:'1',buyUnit:'box',unit2:'box',factor2:'12',unit3:null,factor3:null,unit4:null,factor4:null,shop:'2.5',warehouse:'3',min:'8',max:'24',price:'1000'},{code:'002',barcode:'002',name:'Teh',supplierCode:'S',supplier:'Supplier',unit:'pcs',factor:'1',shop:'4',warehouse:'0',min:'1',max:'5',price:'100',buyUnit:'pcs'},{code:'003',barcode:'003',name:'Invalid',supplierCode:'',supplier:'',unit:'pcs',factor:'1',shop:null,warehouse:'0',min:'1',max:'2',price:'10'}];
+const summaryRows=[{code:'001',barcode:'001',name:'Kopi',supplierCode:'S',supplier:'Supplier',unit:'pcs',factor:'1',buyUnit:'box',unit2:'box',factor2:'12',unit3:null,factor3:null,unit4:null,factor4:null,shop:'4',warehouse:'1',min:'8',max:'24',price:'1000'},{code:'002',barcode:'002',name:'Teh',supplierCode:'S',supplier:'Supplier',unit:'pcs',factor:'1',shop:'4',warehouse:'0',min:'1',max:'5',price:'100',buyUnit:'pcs'},{code:'003',barcode:'003',name:'Invalid',supplierCode:'',supplier:'',unit:'pcs',factor:'1',shop:null,warehouse:'0',min:'1',max:'2',price:'10'}];
+test('retail summary preserves decimals and flags fractional stock for manual review',()=>{
+ const rows=[{...summaryRows[0],shop:'2.5',warehouse:'3'},summaryRows[1],summaryRows[2]];
  const report=summarizeRetail(rows,[{code:'001',sold:'140',invalid:'0'},{code:'002',sold:'0',invalid:'0'}],14);
- assert.equal(report.rows[0].stock,5.5);assert.equal(report.rows[0].recommended,18.5);assert.equal(report.rows[0].avgDaily,10);assert.equal(report.rows[0].fast,true);assert.equal(report.rows[0].daysCover,.55);assert.equal(report.rows[0].units.box,12);assert.equal(report.counts.invalid,1);assert.equal(report.rows[1].recommended,1);
+ assert.equal(report.rows[0].stock,5.5);assert.equal(report.rows[0].flag,'invalid');assert.equal(report.rows[0].recommended,0);assert.equal(report.rows[0].avgDaily,10);assert.equal(report.rows[0].fast,true);assert.equal(report.rows[0].daysCover,.55);assert.equal(report.rows[0].units.box,12);assert.equal(report.counts.invalid,2);assert.equal(report.rows[1].recommended,1);
+});
+test('retail summary classifies stock without requiring supplier, price or positive min',()=>{
+ const rows=[{...summaryRows[0],supplierCode:'',supplier:'',min:'0',max:'10',price:'0'},{...summaryRows[0],min:'12',max:'10'},{...summaryRows[0],shop:'-1',warehouse:'0'}];
+ const report=summarizeRetail(rows,[],14);
+ assert.equal(report.rows[0].flag,'safe');assert.equal(report.rows[0].recommended,5);assert.equal(report.rows[1].flag,'invalid');assert.equal(report.rows[2].flag,'invalid');
+ assert.equal(report.counts.safe,1);assert.equal(report.counts.invalid,2);
+});
+test('dead stock requires complete sales coverage, not merely a zero sale row',()=>{
+ const rows=[summaryRows[1]];
+ const full=summarizeRetail(rows,[],30,30);
+ assert.equal(full.rows[0].dead,true);assert.equal(full.coverage,30);
+ const none=summarizeRetail(rows,[],30,0);
+ assert.equal(none.rows[0].dead,false);assert.equal(none.coverage,0);
+ const partial=summarizeRetail(rows,[],30,10);
+ assert.equal(partial.rows[0].dead,false);assert.equal(partial.coverage,10);
 });

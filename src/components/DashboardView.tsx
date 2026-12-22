@@ -12,7 +12,7 @@ import type { Product, PurchaseOrder, TabView } from '../types/inventory';
 import { orderTotals, formatDateID, formatRupiah } from '../utils/format';
 import { StatusBadge } from './StatusBadge';
 import { openOrderIndex,indexedOpenQuantity,recommendedFromOpen } from '../utils/workflow';
-import { canReceiveOrder, stockSummary } from '../utils/operations';
+import { canReceiveOrder, needsSupplierAttention, stockSummary } from '../utils/operations';
 
 interface DashboardViewProps {
   companyName:string;
@@ -36,7 +36,7 @@ export function DashboardView({
 }: DashboardViewProps) {
   const summary = stockSummary(products,orders);
   const pendingArrival = orders.filter(canReceiveOrder);
-  const discrepancyOrders = orders.filter((o) => o.status === 'discrepancy');
+  const discrepancyOrders = orders.filter(needsSupplierAttention);
   const completedOrders = orders.filter((o) => o.status === 'completed');
   const index=openOrderIndex(orders);
   const restockProducts = products.filter(p=>recommendedFromOpen(p,indexedOpenQuantity(p,index))>0);

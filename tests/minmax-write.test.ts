@@ -8,6 +8,14 @@ import {DatabaseSync} from 'node:sqlite';
 const payload={code:"P'001",unit:'PCS',expectedMin:'10',expectedMax:'50.00',min:'12.25',max:'60'};
 const initial={code:"P'001",unit:'PCS',min:'10.00',max:'50.00'};
 
+test('writer configuration uses the same MySQL credentials as read, with no separate account',async()=>{
+ const {resolveMinMaxWriterConfig}=await import('../server/minmax-write.ts');
+ const base={TESTER_RETAIL_CLI:process.execPath,TESTER_RETAIL_HOST:'127.0.0.1',TESTER_RETAIL_PORT:'3306',TESTER_RETAIL_DATABASE:'db',TESTER_RETAIL_USER:'root',TESTER_RETAIL_PASSWORD:'secret'};
+ assert.deepEqual(resolveMinMaxWriterConfig(base),{cli:process.execPath,host:'127.0.0.1',port:3306,database:'db',user:'root',password:'secret'});
+ assert.equal(resolveMinMaxWriterConfig({...base,TESTER_RETAIL_DATABASE:''}),null);
+ assert.equal(resolveMinMaxWriterConfig({...base,TESTER_RETAIL_CLI:''}),null);
+});
+
 test('only exact bounded decimal inputs for one SKU, no extra writable fields',async()=>{
  const {normalizeStockLimitEdit}=await import('../src/utils/stockLimitEdit.ts');
  assert.deepEqual(normalizeStockLimitEdit(payload),{...payload,expectedMin:'10.00',expectedMax:'50.00',max:'60.00'});

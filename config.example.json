@@ -1,0 +1,12 @@
+{
+  "serverIp": "0.0.0.0",
+  "adminPort": 5173,
+  "warehousePort": 5175,
+  "dbHost": "127.0.0.1",
+  "dbPort": 3306,
+  "database": "toko_1_3",
+  "user": "root",
+  "password": "",
+  "adminPin": "",
+  "warehousePin": ""
+}

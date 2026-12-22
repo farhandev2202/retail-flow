@@ -16,7 +16,7 @@ const profile=await mkdtemp(join(tmpdir(),'tester-realization-chrome-'));
 const dbFile=join(profile,'tester.sqlite'),key=randomUUID()+randomUUID(),port=5186,host='127.0.0.1';
 const order={id:'po-fixture',poNumber:'PO-REALIZATION-TEST',supplierId:'s',supplierName:'Supplier Test',status:'sent',createdAt:'2026-12-01',expectedDate:'2026-12-02',includeTax:false,notes:'',paymentTermDays:30,items:[{productId:'fixture-product',name:'Keju Fixture',sku:'SKU-TEST',barcode:'TEST-100',unit:'PCS',orderedQty:5,unitPrice:5000},{productId:'fixture-pack',name:'Kemasan Fixture',sku:'PACK-TEST',barcode:'BOX-TEST',unit:'BOX',baseUnit:'PCS',unitFactor:12,orderedQty:1,unitPrice:100,receivingUnits:[{unit:'PCS',factor:1,barcode:'PCS-TEST'},{unit:'BOX',factor:12,barcode:'BOX-TEST'}]}]};
 const db=createWorkspaceStore(dbFile);db.save(0,{products:[],orders:[order],supplierTerms:[{supplierId:'s',days:30}]});
-const server=createWarehouseServer({host,port,key,dbFile,distDir:resolve('dist')});
+const server=createWarehouseServer({host,port,key,pin:'123456',dbFile,distDir:resolve('dist')});
 await new Promise((res,rej)=>{server.once('error',rej);server.listen(port,host,res)});
 const chrome=spawn(process.env.CHROME_PATH??'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',['--headless=new','--disable-gpu','--no-first-run','--no-default-browser-check','--remote-debugging-port=0','--user-data-dir='+join(profile,'chrome'),'about:blank'],{stdio:'ignore'});
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
@@ -37,7 +37,7 @@ try{
  const base='http://'+host+':'+port;
  await call('Page.navigate',{url:base+'/warehouse'});
  await waitFor('document.body.innerText.includes("Masuk terminal gudang")');
- await field('input[aria-label="Kunci akses gudang"]',key);await click('Masuk');
+ await field('input[aria-label="PIN gudang"]','123456');await click('Masuk');
  await waitFor('document.body.innerText.includes("Realisasi PO")');
  await click('Realisasi PO');await click('Muat daftar realisasi');
  await waitFor('document.body.innerText.includes("PO-REALIZATION-TEST")');await click('Periksa barang');

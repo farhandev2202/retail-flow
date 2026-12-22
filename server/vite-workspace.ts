@@ -18,10 +18,9 @@ import {stockLimitCode} from '../src/utils/stockLimitEdit.ts';
 
 import {submitRealization,reviewRealization} from './realization-api.ts';
 import {createResearchCache} from './research-cache.ts';
+import {createPinAuth} from './pin-auth.ts';
 const root=resolve(process.env.TESTER_DATA_DIR || resolve(process.cwd(),'.local-data'));
 const limit=16*1024*1024;
-const loopback=(address:string|undefined)=>['127.0.0.1','::1','::ffff:127.0.0.1'].includes(address??'');
-const hostLocal=(host:string|undefined)=>/^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(host??'');
 function reply(res:ServerResponse,status:number,body:unknown){
  res.statusCode=status;res.setHeader('Content-Type','application/json; charset=utf-8');res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');res.end(JSON.stringify(body));
 }
@@ -32,7 +31,9 @@ async function body(req:IncomingMessage,maxBytes=limit):Promise<unknown>{
  for await(const part of req){const b=Buffer.isBuffer(part)?part:Buffer.from(part);total+=b.length;if(total>maxBytes)throw new Error('Ukuran data terlalu besar.');chunks.push(b);}
  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
-export function localWorkspacePlugin():Plugin {
+export function createWorkspaceHandler(dataDir?: string, options?: {pin?: string}) {
+ const root = resolve(dataDir || process.env.TESTER_DATA_DIR || resolve(process.cwd(), '.local-data'));
+ const auth = options?.pin ? createPinAuth({pin: options.pin, cookieName: 'rf_admin_session'}) : undefined;
  let researchCache:ReturnType<typeof createResearchCache>|undefined; let store:ReturnType<typeof createWorkspaceStore>|undefined;
  const ensure=()=>{
   if(store)return store;
@@ -53,9 +54,25 @@ export function localWorkspacePlugin():Plugin {
   let pathname:string;
   try{pathname=decodeURIComponent((req.url??'').split('?')[0]).replace(/\\/g,'/').toLowerCase();}catch{reply(res,400,{error:'URL tidak valid.'});return;}
   if(/(?:^|\/)(?:\.local-data|\.git|\.env(?:\.[^/]*)?|server)(?:\/|$)/.test(pathname)||/\.sqlite(?:3)?(?:[-.][^/]*)?(?:\/|$)/.test(pathname)){reply(res,403,{error:'File privat tidak dapat diakses melalui HTTP.'});return;}
-  if(!['/api/workspace','/api/workspace/backup','/api/workspace/backups','/api/workspace/restore','/api/workspace/backup-settings','/api/workspace/backup-sync','/api/workspace/po-pdf','/api/workspace/realization','/api/workspace/realization-review','/api/retail','/api/retail/master','/api/retail/catalog','/api/retail/sales','/api/retail/minmax','/api/retail/minmax-cache','/api/retail/minmax-detail','/api/retail/minmax-edit'].includes(req.url?.split('?')[0]??'')){next();return;}
-  if(!loopback(req.socket.remoteAddress)||!hostLocal(req.headers.host)){reply(res,403,{error:'API database hanya untuk PC lokal.'});return;}
+  if(!['/api/workspace','/api/workspace/backup','/api/workspace/backups','/api/workspace/restore','/api/workspace/backup-settings','/api/workspace/backup-sync','/api/workspace/po-pdf','/api/workspace/realization','/api/workspace/realization-review','/api/retail','/api/retail/master','/api/retail/catalog','/api/retail/sales','/api/retail/minmax','/api/retail/minmax-cache','/api/retail/minmax-detail','/api/retail/minmax-edit','/api/auth/login','/api/auth/logout','/api/auth/status'].includes(req.url?.split('?')[0]??'')){next();return;}
   if(req.headers.origin && req.headers.origin!=='http://'+req.headers.host){reply(res,403,{error:'Origin tidak diizinkan.'});return;}
+  if(pathname==='/api/auth/status'){
+   if(req.method!=='GET'){reply(res,405,{error:'Metode tidak didukung.'});return;}
+   reply(res,200,{authenticated:auth?auth.authenticated(req):true});return;
+  }
+  if(pathname==='/api/auth/login'||pathname==='/api/auth/logout'){
+   if(req.method!=='POST'||String(req.headers['content-type']).split(';')[0].trim().toLowerCase()!=='application/json'){reply(res,403,{error:'Permintaan tidak diizinkan.'});return;}
+   if(!auth){reply(res,503,{error:'PIN admin belum diatur.'});return;}
+   if(pathname==='/api/auth/logout'){auth.endSession(req,res);reply(res,200,{ok:true});return;}
+   try{
+    const value=await body(req,4096) as {pin?:unknown};
+    const result=auth.attempt(req,value?.pin);
+    if(!result.ok){reply(res,result.status,{error:result.error});return;}
+    auth.startSession(req,res);reply(res,200,{ok:true});
+   }catch(error){reply(res,400,{error:error instanceof Error?error.message:'Permintaan tidak valid.'});}
+   return;
+  }
+  if(auth&&!auth.authenticated(req)){reply(res,401,{error:'Sesi admin berakhir. Masukkan PIN kembali.'});return;}
   if(req.method!=='GET'&&(req.headers['x-workspace-client']!=='tester'||req.headers.origin!=='http://'+req.headers.host||String(req.headers['content-type']).split(';')[0].trim().toLowerCase()!=='application/json')){reply(res,403,{error:'Permintaan tidak diizinkan.'});return;}
   try{
    if(pathname==='/api/retail/minmax-edit'){
@@ -69,7 +86,7 @@ export function localWorkspacePlugin():Plugin {
      return;
     }
     if(req.method==='POST'){
-     if(!writer){reply(res,503,{error:'Akses edit Min/Max MySQL belum diaktifkan.'});return;}
+     if(!writer){reply(res,503,{error:'Edit Min/Max MySQL tidak tersedia pada sesi ini.'});return;}
      const value=await body(req,4096);
      ensure();const audit=createMinMaxAudit(join(root,'tester.sqlite'));
      try{reply(res,200,await editStockLimits(value,writer,audit));}finally{audit.close();}
@@ -161,5 +178,9 @@ export function localWorkspacePlugin():Plugin {
    reply(res,405,{error:'Metode tidak didukung.'});
   }catch(error){const msg=error instanceof Error?error.message:'Operasi database gagal.';reply(res,msg.includes('Konflik versi')?409:400,{error:msg});}
  };
- return {name:'tester-local-workspace',configureServer(server){server.middlewares.use(middleware);const stop=startScheduler();server.httpServer?.once('close',()=>{stop();store?.close();store=undefined;});},configurePreviewServer(server){server.middlewares.use(middleware);const stop=startScheduler();server.httpServer?.once('close',()=>{stop();store?.close();store=undefined;});}};
+ return {middleware,startScheduler,close:()=>{store?.close();store=undefined;researchCache?.close();researchCache=undefined;}};
+}
+export function localWorkspacePlugin():Plugin {
+ const handler=createWorkspaceHandler(root);
+ return {name:'tester-local-workspace',configureServer(server){server.middlewares.use(handler.middleware);const stop=handler.startScheduler();server.httpServer?.once('close',()=>{stop();handler.close();});},configurePreviewServer(server){server.middlewares.use(handler.middleware);const stop=handler.startScheduler();server.httpServer?.once('close',()=>{stop();handler.close();});}};
 }

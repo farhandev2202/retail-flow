@@ -59,6 +59,7 @@ export function WarehouseReceivingView({
   const [summaryNote, setSummaryNote] = useState('');
   const [queueSearch,setQueueSearch]=useState('');
   const [submitError,setSubmitError]=useState('');
+  const [clampNotice,setClampNotice]=useState('');
   const [full,setFull]=useState(false);
   useEffect(()=>{const sync=()=>setFull(!!document.fullscreenElement);document.addEventListener('fullscreenchange',sync);return()=>{document.removeEventListener('fullscreenchange',sync);if(station&&document.fullscreenElement)void document.exitFullscreen().catch(()=>{});};},[station]);
   useEffect(()=>{if(activeReceivingPOId)scanField.current?.focus();},[activeReceivingPOId]);
@@ -199,6 +200,7 @@ export function WarehouseReceivingView({
         <h2 className="font-semibold text-sm">Daftar pemeriksaan ({pendingItems.length} jenis)</h2>
         {station&&full?<button type="button" onClick={()=>{scanField.current?.focus();scanField.current?.scrollIntoView({block:'center'});}} className="min-h-10 rounded-md border px-3 text-sm">Kembali ke scan</button>:<p className="text-xs text-[#52616E]">Qty baik dan rusak tidak boleh melebihi sisa PO.</p>}
       </div>
+      {clampNotice&&<p role="status" className="px-3 pb-2 text-sm text-[#7C460C]">{clampNotice}</p>}
       <div className="warehouse-table-scroll table-scroll relative border-t border-[#DCE2E7]" role="region" aria-label="Tabel pemeriksaan barang" tabIndex={0}>
         <table className="warehouse-table w-full border-collapse text-left text-sm">
           <thead className="bg-[#F4F6F8] text-xs text-[#52616E]"><tr><th scope="col">Barang / Barcode</th><th scope="col">{station?'Qty / harga PO':'Sisa PO'}</th><th scope="col">Satuan cek</th><th scope="col">Baik</th><th scope="col">Rusak</th><th scope="col">Catatan kondisi</th><th scope="col">Status / Aksi</th></tr></thead>
@@ -213,7 +215,14 @@ export function WarehouseReceivingView({
             const status=exact?'Sesuai':!c.touched?'Belum diperiksa':[missing>0?'Kurang '+missing+' '+itemBaseUnit(item):'',c.damagedQty>0?'Rusak '+c.damagedQty+' '+itemBaseUnit(item):''].filter(Boolean).join(' · ');
             const change=(key:'goodQty'|'damagedQty',raw:number)=>{
               const other=key==='goodQty'?c.damagedQty:c.goodQty;
-              updateItemCheck(item.productId,{[key]:Math.min(Math.floor((remaining-other)/factor),Math.max(0,Math.trunc(raw||0)))*factor});
+              const maxRaw=Math.floor((remaining-other)/factor);
+              const requested=Math.trunc(raw||0);
+              const applied=Math.min(maxRaw,Math.max(0,requested));
+              const label=key==='goodQty'?'Qty baik':'Qty rusak';
+              if(requested>maxRaw)setClampNotice(item.name+': '+label+' dibatasi ke '+applied+' '+chosen.unit+' mengikuti sisa PO atau qty lainnya.');
+              else if(requested<0)setClampNotice(item.name+': '+label+' tidak boleh negatif.');
+              else setClampNotice('');
+              updateItemCheck(item.productId,{[key]:applied*factor});
             };
             return <tr key={item.productId} id={'qc-item-'+item.productId} className={highlightedId===item.productId?'warehouse-highlight':''}>
               <th scope="row" className="font-medium">{item.name}<span className="block text-xs font-normal text-[#52616E]">{item.sku} · {receivingBarcode(item)??'Barcode belum tersedia'}</span>{options.some(u=>u.factor>1&&u.barcode)&&<details className="mt-1 text-xs font-normal text-[#52616E]"><summary className="cursor-pointer">Barcode kemasan</summary>{options.filter(u=>u.factor>1&&u.barcode).map(u=><p key={u.unit}>{u.unit}: {u.barcode}</p>)}</details>}</th>
@@ -243,10 +252,11 @@ export function WarehouseReceivingView({
         <label className="text-xs font-medium text-[#52616E]">Nomor surat jalan<input aria-label="Nomor surat jalan supplier" required value={deliveryNoteNo} onChange={e=>setDeliveryNoteNo(e.target.value)} placeholder="Nomor surat jalan" className="warehouse-field mt-1"/></label>
         <label className="text-xs font-medium text-[#52616E] sm:col-span-2 lg:col-span-1">Catatan pemeriksaan<input aria-label="Ringkasan pemeriksaan" value={summaryNote} onChange={e=>setSummaryNote(e.target.value)} placeholder="Opsional" className="warehouse-field mt-1"/></label>
       </div>
+      <p className="mt-2 text-xs text-[#52616E]">Nama petugas dan nomor surat jalan wajib diisi.</p>
       {submitError&&<p role="alert" className="mt-2 text-sm text-[#9B2C2C]">{submitError}</p>}
       <div className="mt-4 flex flex-wrap justify-end gap-2 border-t border-[#DCE2E7] pt-3">
         <button type="button" onClick={()=>onSelectReceivingPO(null)} className="min-h-11 rounded-md px-4 text-sm text-[#52616E]">Batal</button>
-        <button type="submit" disabled={!pendingItems.some(i=>{const c=checks[i.productId];return c&&(c.goodQty+c.damagedQty)>0;})} className="btn-press inline-flex min-h-11 items-center gap-2 rounded-md bg-[#216B57] px-4 text-sm font-medium text-white disabled:opacity-50"><CheckCircle2 className="h-4 w-4"/>Sahkan Penerimaan</button>
+        <button type="submit" disabled={!pendingItems.some(i=>{const c=checks[i.productId];return c&&(c.goodQty+c.damagedQty)>0;})||!checkedBy.trim()||!deliveryNoteNo.trim()} className="btn-press inline-flex min-h-11 items-center gap-2 rounded-md bg-[#216B57] px-4 text-sm font-medium text-white disabled:opacity-50"><CheckCircle2 className="h-4 w-4"/>Sahkan Penerimaan</button>
       </div>
     </section>
   </form>;

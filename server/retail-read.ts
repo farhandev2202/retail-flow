@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {validDate} from '../src/utils/dates.ts';
+import {classifyStock} from '../src/utils/stockClassification.ts';
 
 type Row=Record<string,string|null>;
 export function decodeRetailRows(output:string,fields:string[]):Row[]{
@@ -27,7 +28,7 @@ export function validateRetailPeriod(from:string,to:string):number{
  return days;
 }
 const num=(v:string|null|undefined)=>v===null||v===undefined||!v.trim()||!Number.isFinite(Number(v))?null:Number(v);
-export function summarizeRetail(products:Row[],sales:Row[],days:number){
+export function summarizeRetail(products:Row[],sales:Row[],days:number,coverage=days){
  const salesMap=new Map(sales.map(s=>[s.code,s]));
  const counts={empty:0,low:0,safe:0,full:0,over:0,invalid:0};
  let inventoryValue=0,estimatedOrder=0;
@@ -49,8 +50,8 @@ export function summarizeRetail(products:Row[],sales:Row[],days:number){
    const unit=p[unitKey]?.trim(),code=p[barcodeKey]?.trim();
    if(unit&&code&&options.has(unit)&&unit!==base)barcodes[unit]=code;
   }
-  const valid=!!p.code&&!!p.supplierCode&&!!p.supplier?.trim()&&options.size>0&&shop!==null&&warehouse!==null&&shop>=0&&warehouse>=0&&stock!==null&&min!==null&&max!==null&&min>0&&max>=min&&price!==null&&price>0;
-  const flag=!valid?'invalid':stock===0?'empty':stock!>max!?'over':stock===max?'full':stock!<=min!?'low':'safe';
+  const flag=classifyStock(stock,min,max);
+  const valid=flag!=='invalid';
   counts[flag]++;
   const recommended=valid?Math.max(0,max!-stock!):0;
   if(stock!==null&&stock>0&&price!==null&&price>0)inventoryValue+=stock*price;
@@ -59,9 +60,9 @@ export function summarizeRetail(products:Row[],sales:Row[],days:number){
   const uncertain=!!sale&&(num(sale.invalid)??1)>0;
   const avgDaily=!uncertain&&sold!==null&&sold>=0&&days>0&&stock!==null&&stock>=0?sold/days:null;
   const daysCover=avgDaily!==null&&avgDaily>0&&stock!==null?stock/avgDaily:null;
-  return {code:p.code,barcode:p.barcode,name:p.name,supplierCode:p.supplierCode,supplier:p.supplier,unit:base,buyUnit,units,barcodes,shop,warehouse,stock,min,max,price,flag,recommended,sold,avgDaily,daysCover,fast:avgDaily!==null&&avgDaily>=10,slow:avgDaily!==null&&avgDaily>0&&avgDaily<=1,dead:avgDaily===0&&stock!==null&&stock>0&&days>=30,risk:daysCover!==null&&daysCover<=3};
+  return {code:p.code,barcode:p.barcode,name:p.name,supplierCode:p.supplierCode,supplier:p.supplier,unit:base,buyUnit,units,barcodes,shop,warehouse,stock,min,max,price,flag,recommended,sold,avgDaily,daysCover,fast:avgDaily!==null&&avgDaily>=10,slow:avgDaily!==null&&avgDaily>0&&avgDaily<=1,dead:coverage>=days&&avgDaily===0&&stock!==null&&stock>0&&days>=30,risk:daysCover!==null&&daysCover<=3};
  });
- return {counts,inventoryValue,estimatedOrder,rows,days};
+ return {counts,inventoryValue,estimatedOrder,rows,days,coverage};
 }
 
 const productFields={
@@ -80,12 +81,18 @@ function config(){
 }
 const envPath=resolve(process.cwd(),'.env.retail.local');
 if(existsSync(envPath))process.loadEnvFile(envPath);
-async function select(c:NonNullable<ReturnType<typeof config>>,query:string,fields:string[]){
+async function select(c:NonNullable<ReturnType<typeof config>>,query:string,fields:string[],charset:'utf8'|'latin1'='utf8'):Promise<Row[]>{
  if(!/^SELECT\s/i.test(query)||query.includes(';'))throw new Error('Adapter hanya menerima SELECT internal.');
  return new Promise<Row[]>((ok,fail)=>{
-  const args=['--no-defaults','--no-login-paths','--protocol=TCP','--host='+c.host,'--port='+c.port,'--user='+c.user,'--database='+c.database,'--connect-timeout=5','--batch','--skip-column-names','--binary-mode','--skip-reconnect','--default-character-set=utf8'];
-  const child=execFile(c.cli,args,{env:{...process.env,MYSQL_PWD:c.password},timeout:45000,maxBuffer:32*1024*1024,windowsHide:true},(error,stdout)=>{
-   if(error){fail(new Error('Pembacaan MySQL retail gagal. Periksa klien, jaringan, dan akun SELECT-only.'));return;}
+  const args=['--no-defaults','--no-login-paths','--protocol=TCP','--host='+c.host,'--port='+c.port,'--user='+c.user,'--database='+c.database,'--connect-timeout=5','--batch','--skip-column-names','--binary-mode','--skip-reconnect','--default-character-set='+charset];
+  const child=execFile(c.cli,args,{env:{...process.env,MYSQL_PWD:c.password},timeout:45000,maxBuffer:32*1024*1024,windowsHide:true},(error,stdout,stderr)=>{
+   if(error){
+    if(charset==='utf8'&&/ERROR 1271|Illegal mix of collations/i.test(String(stderr??''))){
+     select(c,query,fields,'latin1').then(ok,fail);
+     return;
+    }
+    fail(new Error('Pembacaan MySQL retail gagal. Periksa klien, jaringan, dan akun MySQL.'));return;
+   }
    try{ok(decodeRetailRows(stdout,fields));}catch(err){fail(err);}
   });
   child.stdin?.on('error',()=>{});child.stdin?.end(query+';\n');
@@ -114,13 +121,18 @@ export async function readRetailSales(from:string,to:string){
 }
 export async function readRetailReport(from:string,to:string){
  const days=validateRetailPeriod(from,to),c=config();
- if(!c)return {configured:false as const,message:'MySQL retail belum dikonfigurasi. Buat .env.retail.local dari contoh dan gunakan akun SELECT-only.'};
+ if(!c)return {configured:false as const,message:'MySQL retail belum dikonfigurasi. Buat .env.retail.local dari contoh dan gunakan akun MySQL.'};
  const products=await select(c,'SELECT '+projection(productFields)+' FROM barang b LEFT JOIN supplier s ON s.kode=b.supplier ORDER BY b.nama,b.kode',Object.keys(productFields));
  const sales=await selectSales(c,from,to);
- return {configured:true as const,report:summarizeRetail(products,sales,days)};
+ const lastFields={last:'MAX(p.tanggal)'};
+ const [lastRow]=await select(c,'SELECT '+projection(lastFields)+' FROM penjualan p WHERE '+saleCondition,Object.keys(lastFields));
+ const latestSale=lastRow?.last??null;
+ const covered=latestSale&&validDate(latestSale)?Math.max(0,(Math.min(Date.parse(to+'T00:00:00Z'),Date.parse(latestSale+'T00:00:00Z'))-Date.parse(from+'T00:00:00Z'))/86400000+1):0;
+ const report=summarizeRetail(products,sales,days,Math.min(days,covered));
+ return {configured:true as const,report:{...report,latestSale}};
 }
 
-// Stock research is read-only, using the existing SELECT-only adapter.
+// Stock research is read-only, using the existing MySQL adapter.
 import {periods,stockWindow,type StockPeriod,type StockResearchReport,type StockResearchDetail} from '../src/utils/minMaxAnalysis.ts';
 import {jakartaDate} from '../src/utils/dates.ts';
 const saleCondition="p.jenis IN ('PENJUALAN TOKO','PENJUALAN CABANG','PENJUALAN PARTAI') AND p.status='SUDAH DIKIRIM' AND p.tahan='False'";

@@ -14,6 +14,8 @@ export function SentOrderRevision({po,onSave,onClose}:{po:PurchaseOrder;onSave:(
  const lines=po.items.map(i=>({productId:i.productId,baseQty:parse(values[i.productId].qty),basePrice:parse(values[i.productId].price)}));
  const subtotal=lines.reduce((s,l)=>s+(l.baseQty===0?0:l.baseQty*l.basePrice),0);
  const total=subtotal-parse(discount)+parse(tax);
+ let validationError='';
+ try{reviseSentOrder(po,{lines,discount:parse(discount),taxAmount:parse(tax),reason});}catch(e){validationError=e instanceof Error?e.message:'Koreksi tidak valid.';}
  const field='mt-1 min-h-11 w-full rounded-md border border-[#BCC8D1] bg-white px-2 text-sm tabular-nums';
  const update=(id:string,key:'qty'|'price',value:string)=>setValues(prev=>({...prev,[id]:{...prev[id],[key]:value}}));
  function save(e:React.FormEvent){
@@ -40,6 +42,7 @@ export function SentOrderRevision({po,onSave,onClose}:{po:PurchaseOrder;onSave:(
   <label className="block text-xs">Alasan koreksi<textarea required maxLength={500} rows={2} value={reason} onChange={e=>setReason(e.target.value)} className={field}/></label>
   <div className="flex justify-between border-t pt-3 text-sm"><span>Total revisi</span><strong>{Number.isSafeInteger(total)&&total>=0?formatRupiah(total):'—'}</strong></div>
   {error&&<p role="alert" className="text-sm text-red-800">{error}</p>}
-  <div className="flex flex-wrap justify-end gap-2"><button type="button" onClick={onClose} className="min-h-11 rounded-md border px-4 text-sm">Batal</button><button type="submit" className="min-h-11 rounded-md bg-[#216B57] px-4 text-sm font-semibold text-white">Simpan koreksi PO</button></div>
+  {!error&&validationError&&<p className="text-xs text-[#7C460C]">{validationError}</p>}
+  <div className="flex flex-wrap justify-end gap-2"><button type="button" onClick={onClose} className="min-h-11 rounded-md border px-4 text-sm">Batal</button><button type="submit" disabled={!!validationError} className="min-h-11 rounded-md bg-[#216B57] px-4 text-sm font-semibold text-white disabled:opacity-50">Simpan koreksi PO</button></div>
  </form>;
 }
