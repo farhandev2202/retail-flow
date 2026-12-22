@@ -1,6 +1,6 @@
 import {readFileSync,writeFileSync} from 'node:fs';
 
-export function setGuiSubsystem(file){
+function setSubsystem(file,subsystem){
  const b=readFileSync(file);
  if(b.length<0x40||b.toString('latin1',0,2)!=='MZ')throw Error('Bukan file PE yang valid.');
  const pe=b.readUInt32LE(0x3c);
@@ -10,6 +10,8 @@ export function setGuiSubsystem(file){
  if(magic!==0x10b&&magic!==0x20b)throw Error('Optional header PE tidak valid.');
  const offset=optional+68;
  const previous=b.readUInt16LE(offset);
- if(previous!==2){b.writeUInt16LE(2,offset);writeFileSync(file,b);}
+ if(previous!==subsystem){b.writeUInt16LE(subsystem,offset);writeFileSync(file,b);}
  return previous;
 }
+export function setGuiSubsystem(file){return setSubsystem(file,2);}
+export function setConsoleSubsystem(file){return setSubsystem(file,3);}

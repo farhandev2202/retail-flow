@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { rolldown } from 'rolldown';
-import { setGuiSubsystem } from './pe-subsystem.mjs';
+import { setConsoleSubsystem } from './pe-subsystem.mjs';
 
 const root = process.cwd();
 const buildDir = resolve(root, '.build-exe');
@@ -113,8 +113,8 @@ if (existsSync(iconPath)) {
   }
 }
 
-console.log('      Mengubah EXE menjadi aplikasi GUI (tanpa jendela terminal) ...');
-const previousSubsystem = setGuiSubsystem(exePath);
+console.log('      Mengatur EXE menjadi console subsystem + handoff ke Windows Console Host berikon aplikasi ...');
+const previousSubsystem = setConsoleSubsystem(exePath);
 if (previousSubsystem !== 2 && previousSubsystem !== 3) {
   throw new Error(`Subsystem PE tidak dikenal: ${previousSubsystem}`);
 }

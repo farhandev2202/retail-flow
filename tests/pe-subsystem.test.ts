@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {setGuiSubsystem} from '../scripts/pe-subsystem.mjs';
+import {setConsoleSubsystem,setGuiSubsystem} from '../scripts/pe-subsystem.mjs';
 
 function peBuffer(subsystem=3,magic=0x20b){
  const b=Buffer.alloc(0x200);
@@ -25,6 +25,9 @@ test('PE subsystem patch switches console EXE to Windows GUI and validates the h
   writeFileSync(file,peBuffer(3,0x10b));
   setGuiSubsystem(file);
   assert.equal(readFileSync(file).readUInt16LE(0x80+24+68),2);
+  writeFileSync(file,peBuffer(2));
+  assert.equal(setConsoleSubsystem(file),2);
+  assert.equal(readFileSync(file).readUInt16LE(0x80+24+68),3);
   writeFileSync(file,Buffer.from('not a pe'));
   assert.throws(()=>setGuiSubsystem(file),/PE/);
  }finally{rmSync(dir,{recursive:true,force:true});}

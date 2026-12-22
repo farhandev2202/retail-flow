@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
-import { extname, join, normalize, resolve } from 'node:path';
+import { dirname, extname, join, normalize, resolve } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { applyConfigToEnv, detectLanIp, loadOrCreateAppConfig, resolveAppBaseDir } from './config.ts';
@@ -272,22 +272,6 @@ async function start(): Promise<void> {
   console.log(`  ${paint(cDim, '© 2026 FarhanDev · All rights reserved')}`);
   console.log('');
 
-  if (config.admin.openBrowser) {
-    openInBrowser(adminHost === '0.0.0.0' || adminHost === '::' || adminHost === '127.0.0.1' ? adminLocalUrl : adminUrl);
-  }
-  if (guiMode && (created || pinsChanged)) {
-    showMessageBox(
-      [
-        'Retail Workbench Server berjalan.',
-        `Admin: ${adminLocalUrl}`,
-        `PIN Admin: ${config.admin.pin}`,
-        ...(config.warehouse.enabled ? [`Gudang: ${warehouseUrl}`, `PIN Gudang: ${config.warehouse.pin}`] : []),
-        `Config: ${join(baseDir, 'config.json')}`,
-      ].join('\n'),
-      'Retail Workbench - Informasi Akses',
-    );
-  }
-
   let shuttingDown = false;
   const shutdown = (signal: string) => {
     if (shuttingDown) return;
@@ -308,11 +292,46 @@ async function start(): Promise<void> {
     setTimeout(() => process.exit(1), 5000).unref();
   };
 
+  if (config.admin.openBrowser) {
+    openInBrowser(adminHost === '0.0.0.0' || adminHost === '::' || adminHost === '127.0.0.1' ? adminLocalUrl : adminUrl);
+  }
+  if (guiMode && (created || pinsChanged)) {
+    showMessageBox(
+      [
+        'Retail Workbench Server berjalan.',
+        `Admin: ${adminLocalUrl}`,
+        `PIN Admin: ${config.admin.pin}`,
+        ...(config.warehouse.enabled ? [`Gudang: ${warehouseUrl}`, `PIN Gudang: ${config.warehouse.pin}`] : []),
+        `Config: ${join(baseDir, 'config.json')}`,
+      ].join('\n'),
+      'Retail Workbench - Informasi Akses',
+    );
+  }
+
   process.on('SIGINT', () => shutdown('SIGINT'));
   process.on('SIGTERM', () => shutdown('SIGTERM'));
 }
 
-start().catch((err) => {
+function relaunchInClassicConsole(): boolean {
+  if (process.platform !== 'win32' || process.env.RETAIL_CONHOST === '1' || !process.env.WT_SESSION) return false;
+  try {
+    const child = spawn('cmd.exe', ['/c', 'start', '""', 'conhost.exe', '--', process.execPath], {
+      cwd: dirname(process.execPath),
+      env: { ...process.env, RETAIL_CONHOST: '1' },
+      stdio: 'ignore',
+      windowsHide: true,
+    });
+    child.on('error', () => process.exit(1));
+    child.on('exit', () => process.exit(0));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+if (relaunchInClassicConsole()) {
+  // Wait for cmd.exe start to hand off before exiting this Windows Terminal process.
+} else start().catch((err) => {
   const message = err instanceof Error ? err.message : String(err);
   console.error('\n[GAGAL MENJALANKAN SERVER]');
   console.error(message);
