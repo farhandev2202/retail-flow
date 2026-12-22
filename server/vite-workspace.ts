@@ -21,6 +21,8 @@ import {createResearchCache} from './research-cache.ts';
 import {createPinAuth, requestOrigin} from './pin-auth.ts';
 import {isPrivatePath} from './private-paths.ts';
 import {loadRetailEnv} from './config.ts';
+import {APP_VERSION} from './app-version.ts';
+import type {UpdateManager} from './updater.ts';
 const root=resolve(process.env.TESTER_DATA_DIR || resolve(process.cwd(),'.local-data'));
 const limit=16*1024*1024;
 function reply(res:ServerResponse,status:number,body:unknown){
@@ -33,9 +35,11 @@ async function body(req:IncomingMessage,maxBytes=limit):Promise<unknown>{
  for await(const part of req){const b=Buffer.isBuffer(part)?part:Buffer.from(part);total+=b.length;if(total>maxBytes)throw new Error('Ukuran data terlalu besar.');chunks.push(b);}
  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
-export function createWorkspaceHandler(dataDir?: string, options?: {pin?: string}) {
+export function createWorkspaceHandler(dataDir?: string, options?: {pin?: string; updater?: UpdateManager; onApplyUpdate?: () => void}) {
  const root = resolve(dataDir || process.env.TESTER_DATA_DIR || resolve(process.cwd(), '.local-data'));
  const auth = options?.pin ? createPinAuth({pin: options.pin, cookieName: 'rf_admin_session'}) : undefined;
+ const updater = options?.updater;
+ const updateStatus = () => updater?.status() ?? {enabled: false, currentVersion: APP_VERSION, status: 'disabled' as const, feedUrl: '', progress: 0, downloadedBytes: 0, totalBytes: 0};
  let researchCache:ReturnType<typeof createResearchCache>|undefined; let store:ReturnType<typeof createWorkspaceStore>|undefined;
  const ensure=()=>{
   if(store)return store;
@@ -56,7 +60,7 @@ export function createWorkspaceHandler(dataDir?: string, options?: {pin?: string
   let pathname:string;
   try{pathname=decodeURIComponent((req.url??'').split('?')[0]).replace(/\\/g,'/').toLowerCase();}catch{reply(res,400,{error:'URL tidak valid.'});return;}
   if(isPrivatePath(pathname)){reply(res,403,{error:'File privat tidak dapat diakses melalui HTTP.'});return;}
-  if(!['/api/workspace','/api/workspace/backup','/api/workspace/backups','/api/workspace/restore','/api/workspace/backup-settings','/api/workspace/backup-sync','/api/workspace/po-pdf','/api/workspace/realization','/api/workspace/realization-review','/api/retail','/api/retail/master','/api/retail/catalog','/api/retail/sales','/api/retail/minmax','/api/retail/minmax-cache','/api/retail/minmax-detail','/api/retail/minmax-edit','/api/auth/login','/api/auth/logout','/api/auth/status'].includes(req.url?.split('?')[0]??'')){next();return;}
+  if(!['/api/workspace','/api/workspace/backup','/api/workspace/backups','/api/workspace/restore','/api/workspace/backup-settings','/api/workspace/backup-sync','/api/workspace/po-pdf','/api/workspace/realization','/api/workspace/realization-review','/api/retail','/api/retail/master','/api/retail/catalog','/api/retail/sales','/api/retail/minmax','/api/retail/minmax-cache','/api/retail/minmax-detail','/api/retail/minmax-edit','/api/auth/login','/api/auth/logout','/api/auth/status','/api/update/status','/api/update/check','/api/update/download','/api/update/apply'].includes(req.url?.split('?')[0]??'')){next();return;}
   if(req.headers.origin && req.headers.origin!==requestOrigin(req)){reply(res,403,{error:'Origin tidak diizinkan.'});return;}
   if(pathname==='/api/auth/status'){
    if(req.method!=='GET'){reply(res,405,{error:'Metode tidak didukung.'});return;}
@@ -77,6 +81,22 @@ export function createWorkspaceHandler(dataDir?: string, options?: {pin?: string
   if(auth&&!auth.authenticated(req)){reply(res,401,{error:'Sesi admin berakhir. Masukkan PIN kembali.'});return;}
   if(req.method!=='GET'&&(req.headers['x-workspace-client']!=='tester'||req.headers.origin!==requestOrigin(req)||String(req.headers['content-type']).split(';')[0].trim().toLowerCase()!=='application/json')){reply(res,403,{error:'Permintaan tidak diizinkan.'});return;}
   try{
+   if(pathname==='/api/update/status'){
+    if(req.method!=='GET'){reply(res,405,{error:'Metode tidak didukung.'});return;}
+    reply(res,200,updateStatus());return;
+   }
+   if(pathname==='/api/update/check'||pathname==='/api/update/download'||pathname==='/api/update/apply'){
+    if(req.method!=='POST'){reply(res,405,{error:'Metode tidak didukung.'});return;}
+    if(!updater){reply(res,503,{error:'Pembaruan otomatis hanya tersedia pada versi EXE.'});return;}
+    if(pathname==='/api/update/check'){reply(res,200,await updater.check(false));return;}
+    if(pathname==='/api/update/download'){reply(res,200,updater.startDownload());return;}
+    const db=ensure(),current=db.read();
+    if(current.state)db.backup(join(root,'backups','safety-'+new Date().toISOString().replace(/[:.]/g,'-')+'.sqlite'));
+    const applied=await updater.apply();
+    reply(res,200,applied);
+    setTimeout(()=>options?.onApplyUpdate?.(),500);
+    return;
+   }
    if(pathname==='/api/retail/minmax-edit'){
     const writer=configuredMinMaxWriter();
     if(req.method==='GET'){

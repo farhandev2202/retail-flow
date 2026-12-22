@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { rolldown } from 'rolldown';
 import { setConsoleSubsystem } from './pe-subsystem.mjs';
+import { buildUpdater } from './build-updater.mjs';
 
 const root = process.cwd();
 const buildDir = resolve(root, '.build-exe');
@@ -12,6 +13,7 @@ const blobPath = join(buildDir, 'sea-prep.blob');
 const bundlePath = join(buildDir, 'server.cjs');
 const seaConfigPath = join(buildDir, 'sea-config.json');
 const distDir = join(root, 'dist');
+const appVersion = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
 
 function collectAssets(dir, base = dir, out = {}) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -42,6 +44,7 @@ console.log('[3/5] Membundle server/prod-server.ts menjadi CommonJS ...');
 const bundle = await rolldown({
   input: join(root, 'server', 'prod-server.ts'),
   platform: 'node',
+  transform: { define: { __APP_VERSION__: JSON.stringify(appVersion) } },
 });
 await bundle.write({
   file: bundlePath,
@@ -127,7 +130,11 @@ if (!existsSync(releaseConfig)) {
   copyFileSync(join(root, 'config.example.json'), releaseConfig);
 }
 
-console.log('\nSELESAI! Hasil build mandiri (tanpa folder dist/) ada di:');
+console.log('[6/6] Membangun RetailUpdater.exe ...');
+const updaterPath = buildUpdater(root);
+
+console.log(`\nSELESAI! Hasil build mandiri (tanpa folder dist/) versi ${appVersion} ada di:`);
 console.log(`  - ${exePath}`);
+console.log(`  - ${updaterPath}`);
 console.log(`  - ${releaseConfig}`);
 console.log(`  - ${join(releaseDir, 'data')} (otomatis dibuat/dipakai saat server berjalan)`);

@@ -9,6 +9,7 @@ import { createWorkspaceHandler } from './vite-workspace.ts';
 import { createWarehouseServer } from './warehouse-server.ts';
 import { hasEmbeddedDist, readEmbeddedAsset } from './static-assets.ts';
 import { isPrivatePath } from './private-paths.ts';
+import { createUpdateManager } from './updater.ts';
 
 const MIME_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -101,7 +102,10 @@ async function start(): Promise<void> {
     throw new Error(`Port admin di config.json tidak valid: ${adminPort}`);
   }
 
-  const workspace = createWorkspaceHandler(dataDir, { pin: config.admin.pin });
+  const updater = createUpdateManager({ dataDir, baseDir, feedUrl: config.updateFeedUrl, enabled: embeddedMode });
+  let requestShutdown: (() => void) | undefined;
+  let stopAutoUpdate = () => {};
+  const workspace = createWorkspaceHandler(dataDir, { pin: config.admin.pin, updater, onApplyUpdate: () => requestShutdown?.() });
   const stopScheduler = workspace.startScheduler();
 
   const adminServer = createServer((req, res) => {
@@ -279,6 +283,7 @@ async function start(): Promise<void> {
     if (shuttingDown) return;
     shuttingDown = true;
     console.log(`\nMenerima ${signal}, menutup server dan database dengan aman...`);
+    stopAutoUpdate();
     stopScheduler();
     const tasks: Promise<void>[] = [
       new Promise<void>((done) => adminServer.close(() => done())),
@@ -293,6 +298,8 @@ async function start(): Promise<void> {
     });
     setTimeout(() => process.exit(1), 5000).unref();
   };
+  requestShutdown = () => shutdown('UPDATE');
+  stopAutoUpdate = config.autoCheckUpdates ? updater.startAutoCheck() : () => {};
 
   if (config.admin.openBrowser) {
     openInBrowser(adminHost === '0.0.0.0' || adminHost === '::' || adminHost === '127.0.0.1' ? adminLocalUrl : adminUrl);

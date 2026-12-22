@@ -26,7 +26,11 @@ export interface AppConfig {
     user: string;
     password: string;
   };
+  updateFeedUrl: string;
+  autoCheckUpdates: boolean;
 }
+
+export const DEFAULT_UPDATE_FEED = 'https://github.com/farhandev2202/retail-flow/releases/latest/download/latest.json';
 
 interface RawConfig {
   // Simple flat keys
@@ -45,6 +49,8 @@ interface RawConfig {
   database?: string;
   user?: string;
   password?: string;
+  updateFeedUrl?: string;
+  autoCheckUpdates?: boolean;
   // Backward-compatible nested keys
   admin?: Partial<AppConfig['admin']>;
   warehouse?: Partial<AppConfig['warehouse']>;
@@ -198,6 +204,8 @@ export function loadOrCreateAppConfig(baseDir: string): {
       user: parsed.user ?? parsed.retailMysql?.user ?? '',
       password: parsed.password ?? parsed.retailMysql?.password ?? '',
     },
+    updateFeedUrl: typeof parsed.updateFeedUrl === 'string' && parsed.updateFeedUrl.trim() ? parsed.updateFeedUrl.trim() : DEFAULT_UPDATE_FEED,
+    autoCheckUpdates: parsed.autoCheckUpdates !== false,
   };
 
   return { config, configPath, created, pinsChanged, mysqlAutoDetected: !explicitCli && !!detectedCli };

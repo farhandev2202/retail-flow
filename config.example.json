@@ -8,5 +8,7 @@
   "user": "root",
   "password": "",
   "adminPin": "",
-  "warehousePin": ""
+  "warehousePin": "",
+  "updateFeedUrl": "https://github.com/farhandev2202/retail-flow/releases/latest/download/latest.json",
+  "autoCheckUpdates": true
 }

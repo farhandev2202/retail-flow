@@ -29,6 +29,7 @@ import { receiveReplacement } from './utils/supplierOperations';
 import {reviseSentOrder,type OrderRevisionInput} from './utils/orderRevision';
 import { PurchaseOrderList } from './components/PurchaseOrderList';
 import { BackupSettings } from './components/BackupSettings';
+import { UpdateSettings } from './components/UpdateSettings';
 import {CompanyProfileSettings} from './components/CompanyProfileSettings';
 import {resolveCompanyProfile,documentHeaderFromProfile,nextPOSequence,formatPONumber} from './utils/companyProfile';
 import type { POItem, Product, PurchaseOrder, TabView, CompanyProfile, SupplierTerm } from './types/inventory';
@@ -336,6 +337,7 @@ export function App() {
                   </div>
                 </details>
               </section>
+              <UpdateSettings />
               <BackupSettings manualActions={<div className="flex flex-wrap gap-2">
                 <button type="button" disabled={workspace.mode!=='ready'} onClick={()=>void workspace.backup()} className="settings-button settings-primary">Backup SQLite</button>
                 <button type="button" onClick={()=>downloadWorkspace({orders,products:[],supplierTerms,companyProfile,stockParameters})} className="settings-button">Unduh backup JSON</button>
