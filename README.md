@@ -20,7 +20,7 @@ docs/superpowers/    Catatan desain dan rencana implementasi
 Jalankan perintah dari root repository. `start.bat` dan `start-warehouse.example.bat` tetap di root agar instalasi lama kompatibel. Konfigurasi lokal `.env.*.local` tidak dipindahkan. Skrip lokal `tests/ui-minmax-analysis-smoke.mjs` tetap privat dan tidak dilacak Git.
 
 ## Jalankan
-Gunakan start.bat atau npm run dev, lalu buka http://localhost:5173. Pada exe, halaman admin dan gudang meminta PIN (adminPin/warehousePin di config.json; dibuat otomatis bila kosong).
+Gunakan start.bat atau npm run dev, lalu buka http://localhost:5173. Pada exe, halaman admin dan gudang meminta PIN (adminPin/warehousePin di config.json; dibuat otomatis bila kosong). EXE Windows berjalan tanpa jendela terminal dan membuka browser otomatis; PIN yang baru dibuat ditampilkan lewat dialog saat pertama kali, dan error startup juga ditampilkan lewat dialog.
 
 ## Sumber data
 - MySQL retail lokal adalah satu-satunya sumber katalog: barang, barcode, supplier, satuan, stok toko/gudang, Min/Max, HPP, dan penjualan. Katalog, histori, dan edit Min/Max memakai kredensial MySQL yang sama tanpa akun terpisah (lihat bagian Edit Min/Max MySQL).

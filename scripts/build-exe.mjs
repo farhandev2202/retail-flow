@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { rolldown } from 'rolldown';
+import { setGuiSubsystem } from './pe-subsystem.mjs';
 
 const root = process.cwd();
 const buildDir = resolve(root, '.build-exe');
@@ -110,6 +111,12 @@ if (existsSync(iconPath)) {
   } catch {
     console.warn('      [Peringatan] Gagal memasang ikon .exe (lanjut tanpa ikon custom).');
   }
+}
+
+console.log('      Mengubah EXE menjadi aplikasi GUI (tanpa jendela terminal) ...');
+const previousSubsystem = setGuiSubsystem(exePath);
+if (previousSubsystem !== 2 && previousSubsystem !== 3) {
+  throw new Error(`Subsystem PE tidak dikenal: ${previousSubsystem}`);
 }
 
 // Hapus folder release/dist agar folder release cukup berisi .exe, config.json, dan data/

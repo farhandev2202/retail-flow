@@ -138,6 +138,7 @@ export function loadOrCreateAppConfig(baseDir: string): {
   config: AppConfig;
   configPath: string;
   created: boolean;
+  pinsChanged: boolean;
   mysqlAutoDetected: boolean;
 } {
   const configPath = join(baseDir, 'config.json');
@@ -199,7 +200,7 @@ export function loadOrCreateAppConfig(baseDir: string): {
     },
   };
 
-  return { config, configPath, created, mysqlAutoDetected: !explicitCli && !!detectedCli };
+  return { config, configPath, created, pinsChanged, mysqlAutoDetected: !explicitCli && !!detectedCli };
 }
 
 export function applyConfigToEnv(config: AppConfig, baseDir: string): { dataDir: string } {

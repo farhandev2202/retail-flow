@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve } from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { applyConfigToEnv, detectLanIp, loadOrCreateAppConfig, resolveAppBaseDir } from './config.ts';
 import { createWorkspaceHandler } from './vite-workspace.ts';
 import { createWarehouseServer } from './warehouse-server.ts';
@@ -64,9 +64,25 @@ function openInBrowser(url: string): void {
   }
 }
 
+function showMessageBox(text: string, title = 'Retail Workbench'): void {
+  if (process.platform !== 'win32') return;
+  const quote = (value: string) => "'" + value.replace(/'/g, "''") + "'";
+  const command = `Add-Type -AssemblyName PresentationFramework; [System.Windows.MessageBox]::Show(${quote(text)},${quote(title)}) | Out-Null`;
+  try {
+    spawnSync(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', Buffer.from(command, 'utf16le').toString('base64')],
+      { windowsHide: true, timeout: 60_000 },
+    );
+  } catch {
+    // Never let a dialog failure crash the server.
+  }
+}
+
 async function start(): Promise<void> {
   const baseDir = resolveAppBaseDir();
-  const { config, created, mysqlAutoDetected } = loadOrCreateAppConfig(baseDir);
+  const { config, created, pinsChanged, mysqlAutoDetected } = loadOrCreateAppConfig(baseDir);
+  const guiMode = process.platform === 'win32' && !process.stdout.isTTY;
   const { dataDir } = applyConfigToEnv(config, baseDir);
   const distDir = resolve(baseDir, 'dist');
   const embeddedMode = hasEmbeddedDist();
@@ -259,6 +275,18 @@ async function start(): Promise<void> {
   if (config.admin.openBrowser) {
     openInBrowser(adminHost === '0.0.0.0' || adminHost === '::' || adminHost === '127.0.0.1' ? adminLocalUrl : adminUrl);
   }
+  if (guiMode && (created || pinsChanged)) {
+    showMessageBox(
+      [
+        'Retail Workbench Server berjalan.',
+        `Admin: ${adminLocalUrl}`,
+        `PIN Admin: ${config.admin.pin}`,
+        ...(config.warehouse.enabled ? [`Gudang: ${warehouseUrl}`, `PIN Gudang: ${config.warehouse.pin}`] : []),
+        `Config: ${join(baseDir, 'config.json')}`,
+      ].join('\n'),
+      'Retail Workbench - Informasi Akses',
+    );
+  }
 
   let shuttingDown = false;
   const shutdown = (signal: string) => {
@@ -285,8 +313,13 @@ async function start(): Promise<void> {
 }
 
 start().catch((err) => {
+  const message = err instanceof Error ? err.message : String(err);
   console.error('\n[GAGAL MENJALANKAN SERVER]');
-  console.error(err instanceof Error ? err.message : err);
+  console.error(message);
+  if (process.platform === 'win32' && !process.stdout.isTTY) {
+    showMessageBox(`Gagal menjalankan Retail Workbench Server:\n${message}`, 'Retail Workbench - Gagal');
+    process.exit(1);
+  }
   if (process.stdin.isTTY) {
     console.error('\nTekan Enter untuk menutup jendela ini...');
     process.stdin.resume();
