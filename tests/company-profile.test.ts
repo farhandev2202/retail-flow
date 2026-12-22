@@ -17,6 +17,10 @@ test('company fields validated; sequential number is monotonic even after prefix
  assert.equal(nextPOSequence([order,{...order,poNumber:'KL-PO-2026-0012'},{...order,poNumber:'PO-2025-9999'}],'2026'),13);
  assert.equal(formatPONumber(profile.poPrefix,'2026',13),'KL-PO-2026-0013');
  assert.deepEqual(companyBrand(profile),{companyName:'PT Contoh',branch:'Gudang 2',logo:''});
+ const withOfficers={...profile,adminName:'Admin A',warehouseOfficerName:'Gudang B'};
+ assert.ok(validCompanyProfile(withOfficers));
+ assert.deepEqual(companyBrand(withOfficers),{companyName:'PT Contoh',branch:'Gudang 2',logo:'',warehouseOfficer:'Gudang B'});
+ assert.equal(validCompanyProfile({...profile,adminName:'x'.repeat(121)}),false);
 });
 test('profile round trips SQLite, is backed up and restored; final historical identity stays unchanged',()=>{
  const dir=mkdtempSync(join(tmpdir(),'tester-profile-')),db=createWorkspaceStore(join(dir,'main.sqlite'));

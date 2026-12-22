@@ -15,6 +15,12 @@ test('SQLite snapshots are atomic, durable, validated and revision checked',()=>
   assert.equal(store.save(0,state).revision,1);
   assert.throws(()=>store.save(0,state),/versi/i);
   assert.throws(()=>store.save(1,{...state,products:[{...state.products[0],stock:-1}]}),/valid/i);
+  const badReceipt=structuredClone(state);
+  badReceipt.orders[0].receipts=[{checkedAt:'not-a-date',checkedBy:'',deliveryNoteNo:'',summaryNote:'',hasDiscrepancy:false}];
+  assert.throws(()=>store.save(1,badReceipt),/valid/i);
+  const badCorrection=structuredClone(state);
+  badCorrection.orders[0].corrections=[{productId:state.orders[0].items[0].productId,previous:1,qty:2,reason:'',at:'not-a-date'}];
+  assert.throws(()=>store.save(1,badCorrection),/valid/i);
   const backup=join(dir,'backup.sqlite');
   store.backup(backup);
   store.close();

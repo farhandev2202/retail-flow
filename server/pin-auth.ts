@@ -22,11 +22,16 @@ export interface PinAuth {
   endSession(req: IncomingMessage, res: ServerResponse): void;
 }
 
-function isSecure(req: IncomingMessage): boolean {
+export function requestIsSecure(req: IncomingMessage): boolean {
   return Boolean(
     (req.socket as { encrypted?: boolean }).encrypted ||
       String(req.headers['x-forwarded-proto'] ?? '').split(',')[0].trim().toLowerCase() === 'https',
   );
+}
+
+export function requestOrigin(req: IncomingMessage): string {
+  const forwardedHost = String(req.headers['x-forwarded-host'] ?? '').split(',')[0].trim();
+  return (requestIsSecure(req) ? 'https' : 'http') + '://' + (forwardedHost || req.headers.host || '');
 }
 
 function cookieValue(req: IncomingMessage, name: string): string | undefined {
@@ -78,7 +83,7 @@ export function createPinAuth(options: { pin: string; cookieName: string }): Pin
       for (const [token, expires] of sessions) if (expires <= now) sessions.delete(token);
       const token = randomBytes(32).toString('base64url');
       sessions.set(token, now + SESSION_MS);
-      res.setHeader('Set-Cookie', `${options.cookieName}=${token}; HttpOnly; SameSite=Strict; Path=/${isSecure(req) ? '; Secure' : ''}`);
+      res.setHeader('Set-Cookie', `${options.cookieName}=${token}; HttpOnly; SameSite=Strict; Path=/${requestIsSecure(req) ? '; Secure' : ''}`);
     },
     authenticated(req) {
       const token = cookieValue(req, options.cookieName);
@@ -94,7 +99,7 @@ export function createPinAuth(options: { pin: string; cookieName: string }): Pin
     endSession(req, res) {
       const token = cookieValue(req, options.cookieName);
       if (token) sessions.delete(token);
-      res.setHeader('Set-Cookie', `${options.cookieName}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${isSecure(req) ? '; Secure' : ''}`);
+      res.setHeader('Set-Cookie', `${options.cookieName}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${requestIsSecure(req) ? '; Secure' : ''}`);
     },
   };
 }

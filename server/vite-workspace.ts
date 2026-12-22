@@ -18,7 +18,9 @@ import {stockLimitCode} from '../src/utils/stockLimitEdit.ts';
 
 import {submitRealization,reviewRealization} from './realization-api.ts';
 import {createResearchCache} from './research-cache.ts';
-import {createPinAuth} from './pin-auth.ts';
+import {createPinAuth, requestOrigin} from './pin-auth.ts';
+import {isPrivatePath} from './private-paths.ts';
+import {loadRetailEnv} from './config.ts';
 const root=resolve(process.env.TESTER_DATA_DIR || resolve(process.cwd(),'.local-data'));
 const limit=16*1024*1024;
 function reply(res:ServerResponse,status:number,body:unknown){
@@ -53,9 +55,9 @@ export function createWorkspaceHandler(dataDir?: string, options?: {pin?: string
  const middleware:Connect.NextHandleFunction=async(req,res,next)=>{
   let pathname:string;
   try{pathname=decodeURIComponent((req.url??'').split('?')[0]).replace(/\\/g,'/').toLowerCase();}catch{reply(res,400,{error:'URL tidak valid.'});return;}
-  if(/(?:^|\/)(?:\.local-data|\.git|\.env(?:\.[^/]*)?|server)(?:\/|$)/.test(pathname)||/\.sqlite(?:3)?(?:[-.][^/]*)?(?:\/|$)/.test(pathname)){reply(res,403,{error:'File privat tidak dapat diakses melalui HTTP.'});return;}
+  if(isPrivatePath(pathname)){reply(res,403,{error:'File privat tidak dapat diakses melalui HTTP.'});return;}
   if(!['/api/workspace','/api/workspace/backup','/api/workspace/backups','/api/workspace/restore','/api/workspace/backup-settings','/api/workspace/backup-sync','/api/workspace/po-pdf','/api/workspace/realization','/api/workspace/realization-review','/api/retail','/api/retail/master','/api/retail/catalog','/api/retail/sales','/api/retail/minmax','/api/retail/minmax-cache','/api/retail/minmax-detail','/api/retail/minmax-edit','/api/auth/login','/api/auth/logout','/api/auth/status'].includes(req.url?.split('?')[0]??'')){next();return;}
-  if(req.headers.origin && req.headers.origin!=='http://'+req.headers.host){reply(res,403,{error:'Origin tidak diizinkan.'});return;}
+  if(req.headers.origin && req.headers.origin!==requestOrigin(req)){reply(res,403,{error:'Origin tidak diizinkan.'});return;}
   if(pathname==='/api/auth/status'){
    if(req.method!=='GET'){reply(res,405,{error:'Metode tidak didukung.'});return;}
    reply(res,200,{authenticated:auth?auth.authenticated(req):true});return;
@@ -73,7 +75,7 @@ export function createWorkspaceHandler(dataDir?: string, options?: {pin?: string
    return;
   }
   if(auth&&!auth.authenticated(req)){reply(res,401,{error:'Sesi admin berakhir. Masukkan PIN kembali.'});return;}
-  if(req.method!=='GET'&&(req.headers['x-workspace-client']!=='tester'||req.headers.origin!=='http://'+req.headers.host||String(req.headers['content-type']).split(';')[0].trim().toLowerCase()!=='application/json')){reply(res,403,{error:'Permintaan tidak diizinkan.'});return;}
+  if(req.method!=='GET'&&(req.headers['x-workspace-client']!=='tester'||req.headers.origin!==requestOrigin(req)||String(req.headers['content-type']).split(';')[0].trim().toLowerCase()!=='application/json')){reply(res,403,{error:'Permintaan tidak diizinkan.'});return;}
   try{
    if(pathname==='/api/retail/minmax-edit'){
     const writer=configuredMinMaxWriter();
@@ -99,9 +101,14 @@ export function createWorkspaceHandler(dataDir?: string, options?: {pin?: string
     if(pathname==='/api/retail/minmax'){reply(res,200,await cache.refresh(readStockResearch));return;}
     const report=cache.read();
     if(!report){reply(res,200,null);return;}
-    const master=await readRetailMaster();
-    const current=new Map(master.rows.map(r=>[r.code,r]));
-    reply(res,200,{...report,rows:report.rows.flatMap(r=>{const live=current.get(r.code);return live&&live.unit===r.unit?[{...r,...live}]:[];})});return;
+    try{
+     const master=await readRetailMaster();
+     const current=new Map(master.rows.map(r=>[r.code,r]));
+     reply(res,200,{...report,rows:report.rows.flatMap(r=>{const live=current.get(r.code);return live&&live.unit===r.unit?[{...r,...live}]:[];})});
+    }catch{
+     reply(res,200,{...report,stale:true,warning:'Master MySQL tidak tersedia; menampilkan riset terakhir.'});
+    }
+    return;
    }
    if(req.method==='GET'&&pathname==='/api/retail/minmax-detail'){const p=new URL(req.url??'','http://localhost').searchParams;reply(res,200,await readStockResearchDetail(p.get('code')??'',p.get('asOf')??''));return;}
    if(req.method==='GET'&&pathname==='/api/retail/sales'){const params=new URL(req.url??'','http://localhost').searchParams;reply(res,200,await readRetailSales(params.get('from')??'',params.get('to')??''));return;}
@@ -115,11 +122,15 @@ export function createWorkspaceHandler(dataDir?: string, options?: {pin?: string
 
    if(req.method==='POST'&&pathname==='/api/workspace/realization'){
     const value=await body(req,1024*1024);
-    const master=await readRetailMaster();
-    reply(res,200,submitRealization(db,value,liveCatalog(master.rows,master.at).products));return;
+    let products:ReturnType<typeof liveCatalog>['products']=[];
+    try{const master=await readRetailMaster();products=liveCatalog(master.rows,master.at).products;}catch{/* Snapshot PO tetap bisa divalidasi; barang tambahan akan ditolak. */}
+    reply(res,200,submitRealization(db,value,products));return;
    }
    if(req.method==='POST'&&pathname==='/api/workspace/realization-review'){
-    reply(res,200,reviewRealization(db,await body(req,4096)));return;
+    const value=await body(req,1024*1024);
+    let products:ReturnType<typeof liveCatalog>['products']=[];
+    try{const master=await readRetailMaster();products=liveCatalog(master.rows,master.at).products;}catch{/* Barang PO tetap tervalidasi dari snapshot. */}
+    reply(res,200,reviewRealization(db,value,products));return;
    }
    if(req.method==='POST'&&pathname==='/api/workspace/po-pdf'){
     const input=await body(req) as {poId?:unknown;status?:unknown;header?:unknown;version?:unknown};
@@ -181,6 +192,7 @@ export function createWorkspaceHandler(dataDir?: string, options?: {pin?: string
  return {middleware,startScheduler,close:()=>{store?.close();store=undefined;researchCache?.close();researchCache=undefined;}};
 }
 export function localWorkspacePlugin():Plugin {
+ loadRetailEnv(process.cwd());
  const handler=createWorkspaceHandler(root);
  return {name:'tester-local-workspace',configureServer(server){server.middlewares.use(handler.middleware);const stop=handler.startScheduler();server.httpServer?.once('close',()=>{stop();handler.close();});},configurePreviewServer(server){server.middlewares.use(handler.middleware);const stop=handler.startScheduler();server.httpServer?.once('close',()=>{stop();handler.close();});}};
 }

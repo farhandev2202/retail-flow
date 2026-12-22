@@ -11,7 +11,6 @@ import {mock} from 'node:test';
 mock.module('../../server/retail-read.ts',{namedExports:{readRetailMaster:async()=>({rows:[],at:new Date().toISOString()})}});
 const {createWarehouseServer}=await import('../../server/warehouse-server.ts');
 
-
 const profile=await mkdtemp(join(tmpdir(),'tester-realization-chrome-'));
 const dbFile=join(profile,'tester.sqlite'),key=randomUUID()+randomUUID(),port=5186,host='127.0.0.1';
 const order={id:'po-fixture',poNumber:'PO-REALIZATION-TEST',supplierId:'s',supplierName:'Supplier Test',status:'sent',createdAt:'2026-12-01',expectedDate:'2026-12-02',includeTax:false,notes:'',paymentTermDays:30,items:[{productId:'fixture-product',name:'Keju Fixture',sku:'SKU-TEST',barcode:'TEST-100',unit:'PCS',orderedQty:5,unitPrice:5000},{productId:'fixture-pack',name:'Kemasan Fixture',sku:'PACK-TEST',barcode:'BOX-TEST',unit:'BOX',baseUnit:'PCS',unitFactor:12,orderedQty:1,unitPrice:100,receivingUnits:[{unit:'PCS',factor:1,barcode:'PCS-TEST'},{unit:'BOX',factor:12,barcode:'BOX-TEST'}]}]};
@@ -31,82 +30,72 @@ try{
  ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.id){const p=pending.get(m.id);pending.delete(m.id);if(m.error)p.reject(Error(JSON.stringify(m.error)));else p.resolve(m.result);}};
  const call=(method,params={})=>new Promise((res,rej)=>{const id=++seq;pending.set(id,{resolve:res,reject:rej});ws.send(JSON.stringify({id,method,params}));});
  const evaluate=async expression=>{const r=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(JSON.stringify(r.exceptionDetails));return r.result.value;};
- const waitFor=async expression=>{for(let i=0;i<100;i++){if(await evaluate(expression))return;await delay(100);}throw Error('Timeout: '+expression+' body: '+await evaluate('document.body.innerText'));};
- const click=async label=>{assert.ok(await evaluate('(()=>{const b=[...document.querySelectorAll("button")].find(b=>b.textContent.trim().includes('+JSON.stringify(label)+'));if(!b||b.disabled)return false;b.click();return true;})()'),label);await delay(150);};
- const field=async(sel,v)=>{await evaluate('(()=>{const e=document.querySelector('+JSON.stringify(sel)+');if(!e)throw Error("field missing");Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(e,'+JSON.stringify(v)+');e.dispatchEvent(new Event("input",{bubbles:true}));})()');await delay(100);};
+ const waitFor=async expression=>{for(let i=0;i<120;i++){if(await evaluate(expression))return;await delay(100);}throw Error('Timeout: '+expression+' body: '+await evaluate('document.body.innerText'));};
+ const click=async label=>{assert.ok(await evaluate('(()=>{const b=[...document.querySelectorAll("button")].find(b=>b.textContent.trim().includes('+JSON.stringify(label)+'));if(!b||b.disabled)return false;b.click();return true;})()'),label);await delay(180);};
+ const field=async(sel,v)=>{await evaluate('(()=>{const e=document.querySelector('+JSON.stringify(sel)+');if(!e)throw Error("field missing: "+'+JSON.stringify(sel)+');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(e,'+JSON.stringify(v)+');e.dispatchEvent(new Event("input",{bubbles:true}));})()');await delay(100);};
+ const acceptDialogs=e=>{const m=JSON.parse(e.data);if(m.method==='Page.javascriptDialogOpening')void call('Page.handleJavaScriptDialog',{accept:true});};
+ await call('Page.enable');ws.addEventListener('message',acceptDialogs);
  const base='http://'+host+':'+port;
  await call('Page.navigate',{url:base+'/warehouse'});
  await waitFor('document.body.innerText.includes("Masuk terminal gudang")');
  await field('input[aria-label="PIN gudang"]','123456');await click('Masuk');
- await waitFor('document.body.innerText.includes("Realisasi PO")');
- await click('Realisasi PO');await click('Muat daftar realisasi');
- await waitFor('document.body.innerText.includes("PO-REALIZATION-TEST")');await click('Periksa barang');
- const formFields=await evaluate('[...document.querySelectorAll("form input")].map(e=>({type:e.type,label:e.parentElement.textContent}))');
- assert.ok(formFields.length>=10);
- await field('form input[type=text]:nth-of-type(1)','Petugas Test');
- const fields=await evaluate('[...document.querySelectorAll("form input")].map((e,i)=>({i,label:e.parentElement.textContent}))');
- const setAt=async(i,v)=>{await evaluate('(()=>{const e=document.querySelectorAll("form input")['+i+'];Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(e,'+JSON.stringify(v)+');e.dispatchEvent(new Event("input",{bubbles:true}));})()');await delay(100);};
- for(const [label,value] of [['Petugas gudang','Petugas Test'],['Surat jalan','SJ-TEST'],['Nomor faktur','F-TEST'],['Tanggal faktur','2026-12-02'],['Scan barcode / cari SKU atau nama','TEST-100']]){const f=fields.find(e=>e.label===label);assert.ok(f,label);await setAt(f.i,value);}
- await click('Scan / cari barang');
+ await waitFor('document.body.innerText.includes("Kedatangan Barang")&&document.body.innerText.includes("PO-REALIZATION-TEST")');
+ await click('Cek Kedatangan');
+ await waitFor('document.body.innerText.includes("Simpan Hasil Cek")');
+ await field('input[aria-label="Petugas gudang"]','Petugas Test');
+ await field('input[aria-label="Surat jalan"]','SJ-TEST');
+ await field('input[aria-label="Scan barcode atau SKU"]','TEST-100');
+ await click('Tambah Scan');
  assert.equal(await evaluate('document.querySelector(\'input[aria-label="Qty baik Keju Fixture"]\').value'),'1');
- await field('input[aria-label="Qty baik Keju Fixture"]','4');await field('input[aria-label="Alasan Keju Fixture"]','Supplier kosong');
- assert.equal(await evaluate('document.querySelector(\'input[aria-label="Harga Kemasan Fixture"]\').value'),'100');
- assert.ok(await evaluate('document.body.innerText.includes("per 12 PCS")'));
- await field('input[aria-label="Qty baik Kemasan Fixture"]','12');
- await call('Page.enable');
- let dialogs=0;
- const dismissNavigation=e=>{const m=JSON.parse(e.data);if(m.method==='Page.javascriptDialogOpening'){dialogs++;void call('Page.handleJavaScriptDialog',{accept:false});}};
- ws.addEventListener('message',dismissNavigation);
- for(const label of ['Riwayat Penerimaan','Penerimaan','Muat ulang','Keluar']){
-  const count=dialogs;
-  await call('Runtime.evaluate',{expression:'setTimeout(()=>[...document.querySelectorAll("header button, nav button")].find(b=>b.textContent.trim()==='+JSON.stringify(label)+').click(),0)'});
-  await waitFor('document.querySelector(\'input[aria-label="Qty baik Keju Fixture"]\')?.value==="4"');
-  for(let i=0;i<30&&dialogs===count;i++)await delay(50);
-  assert.equal(dialogs,count+1,'confirmation for '+label);
-  assert.equal(await evaluate('document.querySelector(\'input[aria-label="Qty baik Kemasan Fixture"]\').value'),'12');
- }
- ws.removeEventListener('message',dismissNavigation);
- // Catalog fixture is intercepted only inside this isolated browser; no retail mutation.
- const extra={id:'fixture-extra',name:'Tambahan Fixture',sku:'EXTRA',barcode:'EXTRA-PCS',unit:'PCS',stock:0,purchaseUnits:[{unit:'BOX',factor:12,barcode:'EXTRA-BOX'}]};
- await evaluate('(()=>{const original=window.fetch.bind(window);window.fetch=(url,options)=>String(url).includes("realization-catalog")?Promise.resolve(new Response(JSON.stringify({products:['+JSON.stringify(extra)+']}),{headers:{"Content-Type":"application/json"}})):String(url).endsWith("/realization")&&options?.method==="POST"?new Promise(resolve=>{window.__sendRealization=()=>resolve(original(url,options));}):original(url,options);})()');
- const scanIndex=fields.find(e=>e.label==='Scan barcode / cari SKU atau nama').i;
- for(const expected of ['12','24']){await setAt(scanIndex,'EXTRA-BOX');await click('Scan / cari barang');assert.equal(await evaluate('document.querySelector(\'input[aria-label="Qty baik Tambahan Fixture"]\').value'),expected);}
- await click('Hapus');
- assert.ok(await evaluate('!document.querySelector(\'input[aria-label="Qty baik Tambahan Fixture"]\')'));
- for(const [width,height] of [[1440,900],[390,844]]){
-  await call('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});await delay(120);
-  assert.equal(await evaluate('document.documentElement.scrollWidth>innerWidth+1'),false,'overflow '+width);
-  const shot=await call('Page.captureScreenshot',{format:'png'}),path=join(tmpdir(),'retail-realization-'+width+'.png');
-  await writeFile(path,Buffer.from(shot.data,'base64'));console.log('Screenshot: '+path);
- }
- await call('Page.enable');ws.addEventListener('message',e=>{const m=JSON.parse(e.data);if(m.method==='Page.javascriptDialogOpening')void call('Page.handleJavaScriptDialog',{accept:true});});
- // Dispatch click without waiting for Runtime.evaluate completion while confirmation dialog is open.
- await call('Runtime.evaluate',{expression:'setTimeout(()=>[...document.querySelectorAll("button")].find(b=>b.textContent==="Kirim ke admin").click(),50)'});
- await waitFor('typeof window.__sendRealization==="function"');
- assert.ok(await evaluate('[...document.querySelectorAll("header button, nav button")].every(b=>b.disabled)'),'navigation locked during POST');
- await evaluate('window.__sendRealization()');
- await waitFor('document.body.innerText.includes("Realisasi tersimpan")');
+ await field('input[aria-label="Qty baik Keju Fixture"]','4');
+ await field('input[aria-label="Qty baik Kemasan Fixture"]','1');
+ await click('Simpan Hasil Cek');
+ await waitFor('document.body.innerText.includes("Menunggu keputusan Admin")');
  const saved=db.read();assert.equal(saved.state.orders[0].realizations[0].total,20100);
+ assert.equal(saved.state.orders[0].realizations[0].status,'pending');
+
  process.env.TESTER_DATA_DIR=profile;
  const {createServer}=await import('vite');
  admin=await createServer({configFile:resolve('vite.config.ts'),server:{host:'127.0.0.1',port:5187,strictPort:true}});
  await admin.listen();
- await call('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
- await call('Page.navigate',{url:'http://127.0.0.1:5187/'});
+ const adminBase='http://127.0.0.1:5187';
+ await call('Page.navigate',{url:adminBase+'/'});
  await waitFor('[...document.querySelectorAll(".workspace-nav-item")].some(b=>b.textContent.includes("Penerimaan")&&!b.disabled)');
- await click('Penerimaan');await click('Realisasi & evaluasi');
- await waitFor('document.body.innerText.includes("Menunggu persetujuan")');
+ await click('Penerimaan');
+ await waitFor('document.body.innerText.includes("Kedatangan & Realisasi PO")&&document.body.innerText.includes("PO-REALIZATION-TEST")');
+ await waitFor('document.body.innerText.includes("Menunggu keputusan Admin")');
+ await field('input[aria-label="Nama admin"]','Admin Test');
+ await field('input[aria-label="Nomor faktur admin"]','F-TEST');
+ await field('input[aria-label="Tanggal faktur admin"]','2026-12-02');
+ await field('input[aria-label="Qty baik admin Keju Fixture"]','5');
+ await waitFor('document.body.innerText.includes("Kirim ke Gudang untuk Konfirmasi")');
+ await click('Kirim ke Gudang untuk Konfirmasi');
+ await waitFor('document.body.innerText.includes("Menunggu konfirmasi Gudang")');
+ const waiting=db.read().state.orders[0];
+ assert.equal(waiting.realizations[0].status,'waiting_warehouse');
+ assert.equal(waiting.realizations[0].total,25100);
 
- const adminField=async(label,value)=>{await evaluate('(()=>{const e=[...document.querySelectorAll("label")].find(l=>l.textContent.startsWith('+JSON.stringify(label)+')).querySelector("input");Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(e,'+JSON.stringify(value)+');e.dispatchEvent(new Event("input",{bubbles:true}));})()');await delay(100);};
- await adminField('Nama admin','Admin Test');
- await call('Runtime.evaluate',{expression:'setTimeout(()=>[...document.querySelectorAll("button")].find(b=>b.textContent==="Setujui final").click(),50)'});
- await waitFor('document.body.innerText.includes("Final")&&!document.body.innerText.includes("Menunggu persetujuan |")');
- assert.equal(db.read().state.orders[0].invoices[0].amount,20100);
- assert.ok(await evaluate('document.body.innerText.includes("Cetak / Simpan PDF")'));
- // Use the same printable document, suppressing the native dialog only in the test.
+ await call('Page.navigate',{url:base+'/warehouse'});
+ await waitFor('document.body.innerText.includes("PO-REALIZATION-TEST")');
+ await click('Konfirmasi Final Admin');
+ await waitFor('document.body.innerText.includes("Sesuai, Selesaikan")');
+ await click('Sesuai, Selesaikan');
+ await waitFor('document.body.innerText.includes("Realisasi final tersimpan.")');
+ const final=db.read().state.orders[0];
+ assert.equal(final.status,'completed');
+ assert.equal(final.realizations[0].status,'approved');
+ assert.equal(final.invoices[0].amount,25100);
+ assert.equal(final.invoices[0].dueDate,'2027-01-01');
+
+ await call('Page.navigate',{url:adminBase+'/'});
+ await waitFor('[...document.querySelectorAll(".workspace-nav-item")].some(b=>b.textContent.includes("Keuangan")&&!b.disabled)');
+ await click('Penerimaan');
+ await waitFor('document.body.innerText.includes("Kedatangan & Realisasi PO")');
+ await click('Selesai');
+ await waitFor('document.body.innerText.includes("Faktur F-TEST")');
  await call('Runtime.evaluate',{expression:'(()=>{const open=window.open.bind(window);window.open=(...args)=>{const w=open(...args);if(w){w.print=()=>{};window.__fixturePopup=w;}return w;};[...document.querySelectorAll("button")].find(b=>b.textContent==="Cetak / Simpan PDF").click();})()',userGesture:true});
  await waitFor('window.__fixturePopup?.document.body.innerText.includes("Faktur Realisasi Final")');
- assert.ok(await evaluate('window.__fixturePopup.document.body.innerText.includes("Supplier kosong")'));
+ assert.ok(await evaluate('window.__fixturePopup.document.body.innerText.includes("Faktur F-TEST")'));
  const popupList=await(await fetch('http://127.0.0.1:'+debugPort+'/json/list')).json();
  const popup=popupList.find(t=>t.title==='Realisasi PO-REALIZATION-TEST');assert.ok(popup,'print document target');
  const printSocket=new WebSocket(popup.webSocketDebuggerUrl);
@@ -120,5 +109,11 @@ try{
  await click('Catat bayar');await field('form input[type=number]','5000');await field('form input:not([type])','BAYAR-TEST');await click('Simpan pembayaran');
  for(let n=0;n<60&&!db.read().state.orders[0].invoices[0].payments.length;n++)await delay(100);
  assert.equal(db.read().state.orders[0].invoices[0].payments[0].amount,5000);
- console.log('Chrome 1440/390, scan, manual Qty, submit, admin approval, invoice, generated PDF, history, payment: PASS');
+ for(const [width,height] of [[1440,900],[390,844]]){
+  await call('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});await delay(120);
+  assert.equal(await evaluate('document.documentElement.scrollWidth>innerWidth+1'),false,'overflow '+width);
+  const shot=await call('Page.captureScreenshot',{format:'png'}),path=join(tmpdir(),'retail-realization-'+width+'.png');
+  await writeFile(path,Buffer.from(shot.data,'base64'));console.log('Screenshot: '+path);
+ }
+ console.log('Chrome 1440/390, check, admin add qty, gudang confirm, invoice, generated PDF, payment: PASS');
 }finally{ws?.close();chrome.kill();await admin?.close();await new Promise(res=>server.close(res));db.close();await delay(400);try{await rm(profile,{recursive:true,force:true});}catch{}}

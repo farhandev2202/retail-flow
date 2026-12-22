@@ -203,14 +203,24 @@ export function loadOrCreateAppConfig(baseDir: string): {
   return { config, configPath, created, pinsChanged, mysqlAutoDetected: !explicitCli && !!detectedCli };
 }
 
+export function loadRetailEnv(baseDir = process.cwd()): void {
+  const envPath = join(baseDir, '.env.retail.local');
+  if (existsSync(envPath)) process.loadEnvFile(envPath);
+}
+
 export function applyConfigToEnv(config: AppConfig, baseDir: string): { dataDir: string } {
   const dataDir = resolve(baseDir, config.dataDir);
-  if (config.retailMysql.cliPath) process.env.TESTER_RETAIL_CLI = config.retailMysql.cliPath;
-  if (config.retailMysql.host) process.env.TESTER_RETAIL_HOST = config.retailMysql.host;
-  if (config.retailMysql.port) process.env.TESTER_RETAIL_PORT = String(config.retailMysql.port);
-  if (config.retailMysql.database) process.env.TESTER_RETAIL_DATABASE = config.retailMysql.database;
-  if (config.retailMysql.user) process.env.TESTER_RETAIL_USER = config.retailMysql.user;
-  if (config.retailMysql.password !== undefined) process.env.TESTER_RETAIL_PASSWORD = config.retailMysql.password;
+  // Explicit .env.retail.local / process values win; config.json only fills missing values.
+  const fill = (key: string, value: string | number) => {
+    const text = String(value);
+    if (text && !process.env[key]) process.env[key] = text;
+  };
+  fill('TESTER_RETAIL_CLI', config.retailMysql.cliPath);
+  fill('TESTER_RETAIL_HOST', config.retailMysql.host);
+  fill('TESTER_RETAIL_PORT', config.retailMysql.port);
+  fill('TESTER_RETAIL_DATABASE', config.retailMysql.database);
+  fill('TESTER_RETAIL_USER', config.retailMysql.user);
+  fill('TESTER_RETAIL_PASSWORD', config.retailMysql.password);
 
   process.env.WAREHOUSE_HOST = config.warehouse.host;
   process.env.WAREHOUSE_PORT = String(config.warehouse.port);

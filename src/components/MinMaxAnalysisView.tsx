@@ -1,6 +1,6 @@
 import {useEffect,useMemo,useState} from 'react';
 import type {PurchaseOrder} from '../types/inventory';
-import {defaultStockParameters,periods,recommendStock,stockWindow,validStockParameters,researchUnitOptions,formatResearchQuantity,formatDailySales,type StockPeriod,type StockResearchRow,type StockResearchReport,type StockResearchDetail,type SupplierStockParameters} from '../utils/minMaxAnalysis';
+import {defaultStockParameters,periods,recommendStock,stockWindow,validStockParameters,researchUnitOptions,formatResearchQuantity,formatDailySales,isDeadStockRow,type StockPeriod,type StockResearchRow,type StockResearchReport,type StockResearchDetail,type SupplierStockParameters} from '../utils/minMaxAnalysis';
 import {openOrderIndex} from '../utils/workflow';
 import {formatDateID,formatRupiah} from '../utils/format';
 import {ModalSurface} from './ModalSurface';
@@ -103,7 +103,7 @@ export function MinMaxAnalysisView({orders,parameters,enabled,onSave}:Props){
  useEffect(()=>{
   const controller=new AbortController();
   void (async()=>{
-   try{const cached=await readJson<StockResearchReport|null>('/api/retail/minmax-cache',controller.signal);if(!controller.signal.aborted){setReport(cached);setLive(!!cached);}}catch(e){if(!controller.signal.aborted)setError(e instanceof Error?e.message:'Data aktual gagal dibaca.');}finally{if(!controller.signal.aborted){setOpening(false);setLoading(false);}}
+   try{const cached=await readJson<StockResearchReport|null>('/api/retail/minmax-cache',controller.signal);if(!controller.signal.aborted){setReport(cached);setLive(!!cached&&!cached.stale);if(cached?.warning)setError(cached.warning);}}catch(e){if(!controller.signal.aborted)setError(e instanceof Error?e.message:'Data aktual gagal dibaca.');}finally{if(!controller.signal.aborted){setOpening(false);setLoading(false);}}
   })();
   return()=>controller.abort();
  },[]);
@@ -114,7 +114,8 @@ export function MinMaxAnalysisView({orders,parameters,enabled,onSave}:Props){
  const openIndex=useMemo(()=>openOrderIndex(orders),[orders]);
  const rows=useMemo(()=>{const map=new Map(parameters.map(p=>[p.supplierCode,p]));return (report?.rows??[]).map(row=>{const open=openIndex.get(JSON.stringify(['retail:'+row.code,row.unit]))??0,params=map.get(row.supplierCode??'');const result=recommendStock(row,period,params??defaultStockParameters,open,report?.coverage[period]===period);return {row,open,params,result,status:status(row,result)};});},[report,period,openIndex,parameters]);
  const suppliers=useMemo(()=>[...new Map((report?.rows??[]).filter(r=>r.supplierCode&&r.supplier).map(r=>[r.supplierCode!,r.supplier!])).entries()].sort((a,b)=>a[1].localeCompare(b[1])),[report]);
- const filtered=useMemo(()=>rows.filter(({row,result,status})=>(!supplier||row.supplierCode===supplier)&&[row.name,row.code,row.barcode,row.supplier].some(x=>String(x??'').toLowerCase().includes(query.trim().toLowerCase()))&&(filter==='all'||filter==='priority'&&row.min===0&&row.max===0&&row.sales[90]>0||filter===status||filter==='zero'&&row.min===0&&row.max===0||filter==='empty'&&row.stock===0&&row.sales[90]>0||filter==='dead'&&row.stock!==null&&row.stock>0&&row.sales[90]===0||filter==='fast'&&result.avg>=10||filter==='slow'&&result.avg>0&&result.avg<=1)),[rows,supplier,query,filter]);
+ const coverage90=report?.coverage[90]??0;
+ const filtered=useMemo(()=>rows.filter(({row,result,status})=>(!supplier||row.supplierCode===supplier)&&[row.name,row.code,row.barcode,row.supplier].some(x=>String(x??'').toLowerCase().includes(query.trim().toLowerCase()))&&(filter==='all'||filter==='priority'&&row.min===0&&row.max===0&&row.sales[90]>0||filter===status||filter==='zero'&&row.min===0&&row.max===0||filter==='empty'&&row.stock===0&&row.sales[90]>0||filter==='dead'&&isDeadStockRow(row,coverage90)||filter==='fast'&&result.avg>=10||filter==='slow'&&result.avg>0&&result.avg<=1)),[rows,supplier,query,filter,coverage90]);
  const currentPage=Math.min(page,Math.max(1,Math.ceil(filtered.length/15))),active=rows.find(r=>r.row.code===selected),editing=rows.find(r=>r.row.code===editCode);
  const unset=rows.filter(r=>r.row.min===0&&r.row.max===0&&r.row.sales[90]>0).length,empty=rows.filter(r=>r.row.stock===0&&r.row.sales[90]>0).length;
  return <section className="space-y-4 min-w-0">

@@ -1,6 +1,5 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
 import {validDate} from '../src/utils/dates.ts';
 import {classifyStock} from '../src/utils/stockClassification.ts';
 
@@ -79,8 +78,6 @@ function config(){
  if(!Number.isInteger(port)||port<1||port>65535||!existsSync(cli))throw new Error('Konfigurasi klien MySQL tidak valid.');
  return {cli,host:env.TESTER_RETAIL_HOST,port,database:env.TESTER_RETAIL_DATABASE,user:env.TESTER_RETAIL_USER,password:env.TESTER_RETAIL_PASSWORD??''};
 }
-const envPath=resolve(process.cwd(),'.env.retail.local');
-if(existsSync(envPath))process.loadEnvFile(envPath);
 async function select(c:NonNullable<ReturnType<typeof config>>,query:string,fields:string[],charset:'utf8'|'latin1'='utf8'):Promise<Row[]>{
  if(!/^SELECT\s/i.test(query)||query.includes(';'))throw new Error('Adapter hanya menerima SELECT internal.');
  return new Promise<Row[]>((ok,fail)=>{
@@ -133,7 +130,7 @@ export async function readRetailReport(from:string,to:string){
 }
 
 // Stock research is read-only, using the existing MySQL adapter.
-import {periods,stockWindow,type StockPeriod,type StockResearchReport,type StockResearchDetail} from '../src/utils/minMaxAnalysis.ts';
+import {periods,researchCoverage,stockWindow,type StockPeriod,type StockResearchReport,type StockResearchDetail} from '../src/utils/minMaxAnalysis.ts';
 import {jakartaDate} from '../src/utils/dates.ts';
 const saleCondition="p.jenis IN ('PENJUALAN TOKO','PENJUALAN CABANG','PENJUALAN PARTAI') AND p.status='SUDAH DIKIRIM' AND p.tahan='False'";
 const purchaseCondition="p.po='False' AND p.receive='True'";
@@ -149,17 +146,16 @@ export async function readStockResearch():Promise<StockResearchReport>{
  const c=config();if(!c)throw Error('MySQL retail belum dikonfigurasi.');
  researchBusy=true;
  try{
-  const dateFields={last:'MAX(p.tanggal)'};
+  const dateFields={last:'MAX(p.tanggal)',first:'MIN(p.tanggal)'};
   const [salesLast]=await select(c,'SELECT '+projection(dateFields)+' FROM penjualan p WHERE '+saleCondition,Object.keys(dateFields));
-  const [purchaseLast]=await select(c,'SELECT '+projection(dateFields)+' FROM pembelian p WHERE '+purchaseCondition,Object.keys(dateFields));
+  const [purchaseLast]=await select(c,'SELECT '+projection({last:dateFields.last})+' FROM pembelian p WHERE '+purchaseCondition,['last']);
   const latestSale=salesLast?.last,latestPurchase=purchaseLast?.last??null;
   if(!validDate(latestSale)||latestSale<'2000-01-01')throw Error('Tanggal penjualan terakhir tidak tersedia.');
+  const earliestSale=validDate(salesLast?.first)?salesLast.first:null;
   // Latest recorded day can be partial. Exclude it and never include today.
   const asOf=[stockWindow(latestSale,2),jakartaDate(-1)].sort()[0];
   const from=stockWindow(asOf,365),from90=stockWindow(asOf,90);
   const windows=Object.fromEntries(periods.flatMap(p=>[['q'+p,"SUM(CASE WHEN p.tanggal>='"+stockWindow(asOf,p)+"' AND "+saleValid+" THEN i.qty*i.isi ELSE 0 END)"],['d'+p,"COUNT(DISTINCT CASE WHEN p.tanggal>='"+stockWindow(asOf,p)+"' AND "+saleValid+" THEN p.tanggal END)"]]));
-  const coverageFields=Object.fromEntries(periods.map(p=>['d'+p,"COUNT(DISTINCT CASE WHEN p.tanggal>='"+stockWindow(asOf,p)+"' THEN p.tanggal END)"]));
-  const [coverageRow]=await select(c,'SELECT '+projection(coverageFields)+' FROM penjualan p WHERE '+between('p.tanggal',from,asOf)+' AND '+saleCondition,Object.keys(coverageFields));
   const salesFields={code:'i.kode_barang',...windows,fractional:'SUM(CASE WHEN '+saleValid+' AND i.qty*i.isi<>FLOOR(i.qty*i.isi) THEN 1 ELSE 0 END)',invalid:'SUM(CASE WHEN i.qty IS NULL OR i.qty<0 OR i.isi IS NULL OR i.isi<=0 THEN 1 ELSE 0 END)'};
   const sales=byCode(await select(c,'SELECT '+projection(salesFields)+' FROM penjualan p JOIN itempenjualan i ON i.kode=p.kode WHERE '+between('p.tanggal',from,asOf)+' AND '+saleCondition+' GROUP BY i.kode_barang',Object.keys(salesFields)));
   const purchaseFields={code:'i.kode_barang',qty:'SUM(CASE WHEN '+purchaseValid+' THEN i.qty_terima*i.isi ELSE 0 END)',days:'COUNT(DISTINCT CASE WHEN '+purchaseValid+' AND i.qty_terima>0 THEN p.tanggal END)',first:'MIN(CASE WHEN '+purchaseValid+' AND i.qty_terima>0 THEN p.tanggal END)',last:'MAX(CASE WHEN '+purchaseValid+' AND i.qty_terima>0 THEN p.tanggal END)',invalid:'SUM(CASE WHEN i.qty_terima IS NULL OR i.qty_terima<0 OR i.isi IS NULL OR i.isi<=0 THEN 1 ELSE 0 END)'};
@@ -170,7 +166,7 @@ export async function readStockResearch():Promise<StockResearchReport>{
   const mutations=await counts('itemmutasi','JOIN mutasibarang p ON p.kode=i.kode','p.tanggal');
   const corrections=await counts('itemkoreksi','JOIN koreksi p ON p.kode=i.kode','p.tanggal');
   const master=await readRetailMaster();
-  return {asOf,latestSale,latestPurchase,at:master.at,coverage:periodMap(p=>numbers(coverageRow,'d'+p)),rows:master.rows.map(r=>{
+  return {asOf,latestSale,latestPurchase,at:master.at,coverage:periodMap(p=>researchCoverage(asOf,p,earliestSale)),rows:master.rows.map(r=>{
    const s=sales.get(r.code),b=bought.get(r.code),days=numbers(b,'days'),first=b?.first??null,last=b?.last??null;
    return {...r,sales:periodMap(p=>numbers(s,'q'+p)),salesDays:periodMap(p=>numbers(s,'d'+p)),fractional:numbers(s,'fractional'),invalidSales:numbers(s,'invalid'),purchaseQty:numbers(b,'qty'),purchaseDays:days,firstPurchase:first,lastPurchase:last,purchaseInterval:days>1&&validDate(first)&&validDate(last)?(Date.parse(last)-Date.parse(first))/86400000/(days-1):null,invalidPurchase:numbers(b,'invalid'),returnsSold:numbers(returnsSold.get(r.code),'count'),returnsBought:numbers(returnsBought.get(r.code),'count'),mutations:numbers(mutations.get(r.code),'count'),corrections:numbers(corrections.get(r.code),'count')};
   })};

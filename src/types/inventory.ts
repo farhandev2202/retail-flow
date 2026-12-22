@@ -68,7 +68,7 @@ export interface ReceivingLog {
 }
 
 export interface DocumentHeader {companyName:string;address:string;contact:string;branch?:string;email?:string;npwp?:string;logo?:string;showLogo?:boolean;showNpwp?:boolean;signatory?:string;signatoryTitle?:string}
-export interface CompanyProfile extends DocumentHeader {branch:string;email:string;npwp:string;logo:string;showLogo:boolean;showNpwp:boolean;signatory:string;signatoryTitle:string;poPrefix:string;defaultNote:string}
+export interface CompanyProfile extends DocumentHeader {branch:string;email:string;npwp:string;logo:string;showLogo:boolean;showNpwp:boolean;signatory:string;signatoryTitle:string;poPrefix:string;defaultNote:string;adminName?:string;warehouseOfficerName?:string}
 
 export interface OrderRevisionSnapshot {items:{productId:string;name:string;unit:string;orderedQty:number;unitPrice:number;baseUnit:string;baseQty:number}[];discount:number;taxAmount:number;total:number}
 export interface OrderRevision {at:string;reason:string;before:OrderRevisionSnapshot;after:OrderRevisionSnapshot}
@@ -78,11 +78,11 @@ export interface RealizationLine {
  goodBase:number;damagedBase:number;basePrice:number;priceFactor?:number;reason:string;amount:number;
 }
 export interface OrderRealization {
- id:string;status:'pending'|'returned'|'approved';submittedAt:string;
- checkedBy:string;deliveryNoteNo:string;invoiceNumber:string;invoiceDate:string;
+ id:string;status:'pending'|'waiting_warehouse'|'returned'|'approved';submittedAt:string;
+ checkedBy:string;deliveryNoteNo:string;invoiceNumber:string;invoiceDate:string;warehouseNote?:string;
  original:OrderRevisionSnapshot;lines:RealizationLine[];
  subtotal:number;discount:number;tax:number;total:number;
- reviewedBy?:string;reviewedAt?:string;reviewReason?:string;
+ reviewedBy?:string;reviewedAt?:string;reviewReason?:string;confirmedBy?:string;confirmedAt?:string;
 }
 
 export interface PurchaseOrder {

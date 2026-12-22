@@ -16,7 +16,31 @@ import {validRealizationHistory,realizationInvoice} from '../src/utils/realizati
 export interface Workspace { products:Product[]; orders:PurchaseOrder[]; supplierTerms?:SupplierTerm[]; companyProfile?:CompanyProfile; stockParameters?:SupplierStockParameters[] }
 const nonnegative=(v:unknown): v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0;
 const text=(v:unknown):v is string=>typeof v==='string'&&v.length>0&&v.length<=500;
+const stamp=(v:unknown):v is string=>typeof v==='string'&&Number.isFinite(Date.parse(v));
 const record=(v:unknown):v is Record<string,unknown>=>typeof v==='object'&&v!==null&&!Array.isArray(v);
+function validReceiptLog(value:unknown,items:POItem[]){
+ if(!record(value)||!stamp(value.checkedAt)||!text(value.checkedBy)||!text(value.deliveryNoteNo)||typeof value.summaryNote!=='string'||value.summaryNote.length>2000||typeof value.hasDiscrepancy!=='boolean')return false;
+ if(value.items===undefined)return true;
+ if(!Array.isArray(value.items)||value.items.length>items.length)return false;
+ const ids=new Set(items.map(i=>i.productId)),seen=new Set<string>();
+ for(const line of value.items){
+  if(!record(line)||!text(line.productId)||!ids.has(line.productId)||seen.has(line.productId)||typeof line.goodQty!=='number'||!Number.isFinite(line.goodQty)||line.goodQty<0||typeof line.damagedQty!=='number'||!Number.isFinite(line.damagedQty)||line.damagedQty<0)return false;
+  seen.add(line.productId);
+ }
+ return true;
+}
+function validOrderHistory(o:PurchaseOrder){
+ if(o.receivingLog!==undefined&&!validReceiptLog(o.receivingLog,o.items))return false;
+ if(o.receipts!==undefined&&(!Array.isArray(o.receipts)||o.receipts.length>100000||!o.receipts.every(r=>validReceiptLog(r,o.items))))return false;
+ if(o.corrections!==undefined){
+  if(!Array.isArray(o.corrections)||o.corrections.length>100000)return false;
+  const ids=new Set(o.items.map(i=>i.productId));
+  for(const c of o.corrections){
+   if(!record(c)||!text(c.productId)||!ids.has(c.productId)||!stamp(c.at)||typeof c.reason!=='string'||!c.reason.trim()||c.reason.length>1000||typeof c.previous!=='number'||!Number.isFinite(c.previous)||c.previous<0||typeof c.qty!=='number'||!Number.isFinite(c.qty)||c.qty<0||c.qty>c.previous||(c.checkedBy!==undefined&&(!text(c.checkedBy)||c.checkedBy.length>120)))return false;
+  }
+ }
+ return true;
+}
 function validRetail(p:Record<string,unknown>){
  if(p.retail===undefined)return true;
  const r=p.retail;
@@ -32,7 +56,7 @@ function validRetail(p:Record<string,unknown>){
  return true;
 }
 function validSupplierOperations(orders:PurchaseOrder[]):boolean{
- const invoiceNumbers=new Set<string>(),invoiceIds=new Set<string>(),adjustmentRefs=new Set<string>();
+ const invoiceNumbers=new Set<string>(),invoiceIds=new Set<string>(),adjustmentRefs=new Set<string>(),realizationIds=new Set<string>();
  try{
   for(const o of orders){
    if(o.invoices!==undefined&&!Array.isArray(o.invoices)||o.replacementReturns!==undefined&&!Array.isArray(o.replacementReturns))return false;
@@ -52,8 +76,12 @@ function validSupplierOperations(orders:PurchaseOrder[]):boolean{
     prior.invoices!.push(i);invoiceIds.add(i.id);invoiceNumbers.add(key);
    }
    for(const realization of o.realizations??[]){
+    if(!record(realization)||!text(realization.id)||realizationIds.has(realization.id))return false;
+    realizationIds.add(realization.id);
     if(realization.status==='returned'||realization.status==='approved'&&o.invoices?.some(i=>i.id===realization.id))continue;
-    const key=o.supplierId+':'+realization.invoiceNumber.trim().toLowerCase();
+    const number=realization.invoiceNumber.trim().toLowerCase();
+    if(!number)continue;
+    const key=o.supplierId+':'+number;
     if(invoiceNumbers.has(key))return false;
     invoiceNumbers.add(key);
    }
@@ -134,7 +162,7 @@ export function validWorkspace(value:unknown):value is Workspace{
   if(!nonnegative(subtotal)||!nonnegative(discount)||discount>subtotal||!nonnegative(tax)||!nonnegative(subtotal-discount+tax))return false;
   poIds.add(o.id);poNumbers.add(o.poNumber);
  }
- return (value.orders as PurchaseOrder[]).every(o=>validOrderRevisionHistory(o)&&validRealizationHistory(o))&&validSupplierOperations(value.orders as PurchaseOrder[]);
+ return (value.orders as PurchaseOrder[]).every(o=>validOrderHistory(o)&&validOrderRevisionHistory(o)&&validRealizationHistory(o))&&validSupplierOperations(value.orders as PurchaseOrder[]);
 }
 
 export function createWorkspaceStore(file:string){

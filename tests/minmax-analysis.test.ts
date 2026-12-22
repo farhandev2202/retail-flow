@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {recommendStock,validStockParameters,stockWindow,defaultStockParameters,researchUnitOptions,formatResearchQuantity,formatDailySales} from '../src/utils/minMaxAnalysis.ts';
+import {recommendStock,validStockParameters,stockWindow,researchCoverage,isDeadStockRow,defaultStockParameters,researchUnitOptions,formatResearchQuantity,formatDailySales} from '../src/utils/minMaxAnalysis.ts';
 import {validWorkspace,createWorkspaceStore} from '../server/workspace.ts';
 import {transactionsOnly} from '../src/utils/liveCatalog.ts';
 import {mkdtempSync,rmSync} from 'node:fs';
@@ -36,6 +36,17 @@ test('research displays only actual master units and converts without changing b
  assert.equal(formatResearchQuantity(0,20),'0');
  assert.equal(formatResearchQuantity(5,0),'-');
  assert.equal(formatResearchQuantity(0.5,0.001),'500');
+});
+test('research coverage measures calendar data range and dead filter needs full valid coverage',()=>{
+ assert.equal(researchCoverage('2026-12-31',30,'2026-01-01'),30);
+ assert.equal(researchCoverage('2026-12-31',30,'2026-12-11'),21);
+ assert.equal(researchCoverage('2026-12-31',30,null),0);
+ assert.equal(researchCoverage('2026-12-31',30,'2027-01-01'),0);
+ const dead={...row,sales:{...row.sales,90:0}};
+ assert.equal(isDeadStockRow(dead,90),true);
+ assert.equal(isDeadStockRow(dead,89),false);
+ assert.equal(isDeadStockRow({...dead,invalidSales:1},90),false);
+ assert.equal(isDeadStockRow({...dead,stock:0},90),false);
 });
 test('daily sales display has at most two decimals and never hides positive slow-moving demand',()=>{
  assert.equal(formatDailySales(8835/365),'24,21');

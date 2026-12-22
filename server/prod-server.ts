@@ -1,13 +1,14 @@
-import { createServer, type Server } from 'node:http';
+import { createServer, type Server, type ServerResponse } from 'node:http';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { dirname, extname, join, normalize, resolve } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
-import { applyConfigToEnv, detectLanIp, loadOrCreateAppConfig, resolveAppBaseDir } from './config.ts';
+import { applyConfigToEnv, detectLanIp, loadOrCreateAppConfig, loadRetailEnv, resolveAppBaseDir } from './config.ts';
 import { createWorkspaceHandler } from './vite-workspace.ts';
 import { createWarehouseServer } from './warehouse-server.ts';
 import { hasEmbeddedDist, readEmbeddedAsset } from './static-assets.ts';
+import { isPrivatePath } from './private-paths.ts';
 
 const MIME_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -43,11 +44,11 @@ function listenOn(server: Server, port: number, host: string, label: string, con
   });
 }
 
-function isPrivatePath(pathname: string): boolean {
-  const lower = pathname.replace(/\\/g, '/').toLowerCase();
-  if (/(?:^|\/)(?:\.local-data|data|\.git|\.env(?:\.[^/]*)?|server|config\.json)(?:\/|$)/.test(lower)) return true;
-  if (/\.sqlite(?:3)?(?:[-.][^/]*)?(?:\/|$)/.test(lower)) return true;
-  return false;
+function setStaticSecurityHeaders(res: ServerResponse): void {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
 }
 
 function openInBrowser(url: string): void {
@@ -81,6 +82,7 @@ function showMessageBox(text: string, title = 'Retail Workbench'): void {
 
 async function start(): Promise<void> {
   const baseDir = resolveAppBaseDir();
+  loadRetailEnv(baseDir);
   const { config, created, pinsChanged, mysqlAutoDetected } = loadOrCreateAppConfig(baseDir);
   const guiMode = process.platform === 'win32' && !process.stdout.isTTY;
   const { dataDir } = applyConfigToEnv(config, baseDir);
@@ -146,8 +148,8 @@ async function start(): Promise<void> {
           if (direct) {
             const ext = extname(cleanRel || 'index.html').toLowerCase();
             res.statusCode = 200;
+            setStaticSecurityHeaders(res);
             res.setHeader('Content-Type', MIME_TYPES[ext] ?? 'application/octet-stream');
-            res.setHeader('X-Content-Type-Options', 'nosniff');
             res.setHeader('Cache-Control', ext === '.html' ? 'no-store' : 'public, max-age=3600');
             res.end(req.method === 'HEAD' ? undefined : direct);
             return;
@@ -160,8 +162,8 @@ async function start(): Promise<void> {
           const fallbackHtml = readEmbeddedAsset('index.html');
           if (fallbackHtml) {
             res.statusCode = 200;
+            setStaticSecurityHeaders(res);
             res.setHeader('Content-Type', MIME_TYPES['.html']);
-            res.setHeader('X-Content-Type-Options', 'nosniff');
             res.setHeader('Cache-Control', 'no-store');
             res.end(req.method === 'HEAD' ? undefined : fallbackHtml);
             return;
@@ -188,8 +190,8 @@ async function start(): Promise<void> {
         const ext = extname(filePath).toLowerCase();
         const content = await readFile(filePath);
         res.statusCode = 200;
+        setStaticSecurityHeaders(res);
         res.setHeader('Content-Type', MIME_TYPES[ext] ?? 'application/octet-stream');
-        res.setHeader('X-Content-Type-Options', 'nosniff');
         res.setHeader('Cache-Control', ext === '.html' ? 'no-store' : 'public, max-age=3600');
         res.end(req.method === 'HEAD' ? undefined : content);
       } catch {

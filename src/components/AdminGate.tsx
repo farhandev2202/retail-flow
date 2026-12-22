@@ -1,10 +1,29 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import {AdminSessionContext} from '../utils/adminSession';
 
 export function AdminGate({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<'checking' | 'locked' | 'open'>('checking');
   const [pin, setPin] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const expire = useCallback((message = 'Sesi admin berakhir. Masukkan PIN kembali.') => {
+    setPin('');
+    setError(message);
+    setStatus('locked');
+  }, []);
+  const logout = useCallback(async () => {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json', 'X-Workspace-Client': 'tester' } });
+    } catch {
+      // Tetap kunci UI lokal meskipun jaringan gagal.
+    } finally {
+      setPin('');
+      setError('');
+      setBusy(false);
+      setStatus('locked');
+    }
+  }, []);
+  const session = useMemo(() => ({ logout, expire }), [logout, expire]);
 
   useEffect(() => {
     let alive = true;
@@ -44,7 +63,7 @@ export function AdminGate({ children }: { children: ReactNode }) {
     }
   };
 
-  if (status === 'open') return <>{children}</>;
+  if (status === 'open') return <AdminSessionContext.Provider value={session}>{children}</AdminSessionContext.Provider>;
   if (status === 'checking') {
     return <div className="flex min-h-screen items-center justify-center bg-[#F2F6F5] text-sm text-[#52616E]">Memeriksa sesi...</div>;
   }

@@ -29,7 +29,7 @@ export function CompanyProfileSettings({profile,configured,enabled,onSave}:{prof
   finally{setProcessing(false);if(upload.current)upload.current.value='';}
  };
  const dirty=JSON.stringify(profile)!==JSON.stringify(draft);
- const normalized={...draft,companyName:draft.companyName.trim(),address:draft.address.trim(),contact:draft.contact.trim(),branch:draft.branch.trim(),email:draft.email.trim(),npwp:draft.npwp.trim(),signatory:draft.signatory.trim(),signatoryTitle:draft.signatoryTitle.trim(),poPrefix:draft.poPrefix.trim().toUpperCase(),defaultNote:draft.defaultNote.trim()};
+ const normalized={...draft,companyName:draft.companyName.trim(),address:draft.address.trim(),contact:draft.contact.trim(),branch:draft.branch.trim(),email:draft.email.trim(),npwp:draft.npwp.trim(),signatory:draft.signatory.trim(),signatoryTitle:draft.signatoryTitle.trim(),poPrefix:draft.poPrefix.trim().toUpperCase(),defaultNote:draft.defaultNote.trim(),adminName:(draft.adminName??'').trim(),warehouseOfficerName:(draft.warehouseOfficerName??'').trim()};
  const profileValid=validCompanyProfile(normalized);
  const prefixValid=/^[A-Z0-9]{1,12}(?:-[A-Z0-9]{1,12})?$/.test(normalized.poPrefix);
  const submit=(e:React.FormEvent)=>{e.preventDefault();if(!enabled||processing)return;if(!validCompanyProfile(normalized)){setError('Lengkapi nama dan alamat, periksa email serta prefix PO (huruf/angka, maksimal dua bagian).');return;}setError('');onSave(normalized);};
@@ -46,6 +46,8 @@ export function CompanyProfileSettings({profile,configured,enabled,onSave}:{prof
      <label className="text-xs font-medium">Telepon / WhatsApp<input aria-label="Telepon perusahaan" type="tel" maxLength={200} value={draft.contact} onChange={e=>change('contact',e.target.value)} className="warehouse-field mt-1"/></label>
      <label className="text-xs font-medium">Email<input aria-label="Email perusahaan" type="email" maxLength={200} value={draft.email} onChange={e=>change('email',e.target.value)} className="warehouse-field mt-1"/></label>
      <label className="text-xs font-medium sm:col-span-2">NPWP (opsional)<input aria-label="NPWP perusahaan" maxLength={200} value={draft.npwp} onChange={e=>change('npwp',e.target.value)} className="warehouse-field mt-1"/></label>
+     <label className="text-xs font-medium">Nama Admin (default keputusan realisasi)<input aria-label="Nama admin default" maxLength={120} value={draft.adminName??''} onChange={e=>change('adminName',e.target.value)} className="warehouse-field mt-1"/></label>
+     <label className="text-xs font-medium">Nama Petugas Gudang (default pengecekan)<input aria-label="Nama petugas gudang default" maxLength={120} value={draft.warehouseOfficerName??''} onChange={e=>change('warehouseOfficerName',e.target.value)} className="warehouse-field mt-1"/></label>
     </div>
    </div>
    <section className="min-w-0 space-y-2 rounded-md border border-[#DCE2E7] bg-[#F7F9FA] p-3" aria-label="Pratinjau identitas dokumen">

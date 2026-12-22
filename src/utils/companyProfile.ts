@@ -17,17 +17,18 @@ export function validDocumentHeader(v:unknown):v is DocumentHeader{
 }
 export function profileFromHeader(h?:DocumentHeader):CompanyProfile{
  const v=h&&validDocumentHeader(h)?h:{companyName:'Retail Workbench',address:'',contact:''};
- return {companyName:v.companyName,address:v.address,contact:v.contact,branch:v.branch??'',email:v.email??'',npwp:v.npwp??'',logo:v.logo??'',showLogo:v.showLogo??true,showNpwp:v.showNpwp??false,signatory:v.signatory??'',signatoryTitle:v.signatoryTitle??'Admin Purchasing',poPrefix:'PO',defaultNote:'Mohon kirim sesuai jadwal; sertakan faktur dan surat jalan.'};
+ return {companyName:v.companyName,address:v.address,contact:v.contact,branch:v.branch??'',email:v.email??'',npwp:v.npwp??'',logo:v.logo??'',showLogo:v.showLogo??true,showNpwp:v.showNpwp??false,signatory:v.signatory??'',signatoryTitle:v.signatoryTitle??'Admin Purchasing',poPrefix:'PO',defaultNote:'Mohon kirim sesuai jadwal; sertakan faktur dan surat jalan.',adminName:'',warehouseOfficerName:''};
 }
 export function validCompanyProfile(v:unknown):v is CompanyProfile{
- return validDocumentHeader(v)&&object(v)&&!!v.companyName.trim()&&!!v.address.trim()&&['branch','email','npwp','logo','signatory','signatoryTitle'].every(k=>typeof v[k]==='string')&&typeof v.showLogo==='boolean'&&typeof v.showNpwp==='boolean'&&typeof v.poPrefix==='string'&&/^[A-Z0-9]{1,12}(?:-[A-Z0-9]{1,12})?$/.test(v.poPrefix)&&string(v.defaultNote,1000)&&Object.keys(v).every(k=>['companyName','address','contact','branch','email','npwp','logo','showLogo','showNpwp','signatory','signatoryTitle','poPrefix','defaultNote'].includes(k));
+ const validNames=object(v)&&(v.adminName===undefined||string(v.adminName,120))&&(v.warehouseOfficerName===undefined||string(v.warehouseOfficerName,120));
+ return validDocumentHeader(v)&&object(v)&&validNames&&!!v.companyName.trim()&&!!v.address.trim()&&['branch','email','npwp','logo','signatory','signatoryTitle'].every(k=>typeof v[k]==='string')&&typeof v.showLogo==='boolean'&&typeof v.showNpwp==='boolean'&&typeof v.poPrefix==='string'&&/^[A-Z0-9]{1,12}(?:-[A-Z0-9]{1,12})?$/.test(v.poPrefix)&&string(v.defaultNote,1000)&&Object.keys(v).every(k=>['companyName','address','contact','branch','email','npwp','logo','showLogo','showNpwp','signatory','signatoryTitle','poPrefix','defaultNote','adminName','warehouseOfficerName'].includes(k));
 }
 export function documentHeaderFromProfile(p:CompanyProfile):DocumentHeader{
- const {poPrefix:_,defaultNote:__,...header}=p;
- void _;void __;
+ const {poPrefix:_,defaultNote:__,adminName:___,warehouseOfficerName:____,...header}=p;
+ void _;void __;void ___;void ____;
  return {...header,logo:p.showLogo?p.logo:'',npwp:p.showNpwp?p.npwp:''};
 }
-export function companyBrand(h:DocumentHeader){return {companyName:h.companyName||'Retail Workbench',branch:h.branch??'',logo:h.logo&&validLogo(h.logo)?h.logo:''};}
+export function companyBrand(h:DocumentHeader&{warehouseOfficerName?:string}){return {companyName:h.companyName||'Retail Workbench',branch:h.branch??'',logo:h.logo&&validLogo(h.logo)?h.logo:'',...(h.warehouseOfficerName?{warehouseOfficer:h.warehouseOfficerName}:{})};}
 export function resolveCompanyProfile(state:{companyProfile?:CompanyProfile;orders:PurchaseOrder[]}){
  return state.companyProfile??profileFromHeader(state.orders.find(o=>o.documentHeader)?.documentHeader);
 }

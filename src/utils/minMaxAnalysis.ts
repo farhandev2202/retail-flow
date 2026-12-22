@@ -6,11 +6,20 @@ export type StockParameters={leadDays:number;cycleDays:number;safetyDays:number}
 export type SupplierStockParameters=StockParameters&{supplierCode:string};
 export const defaultStockParameters:StockParameters={leadDays:3,cycleDays:7,safetyDays:2};
 export type StockResearchRow=RetailRow&{sales:Record<StockPeriod,number>;salesDays:Record<StockPeriod,number>;fractional:number;invalidSales:number;purchaseQty:number;purchaseDays:number;firstPurchase:string|null;lastPurchase:string|null;purchaseInterval:number|null;invalidPurchase:number;returnsSold:number;returnsBought:number;mutations:number;corrections:number};
-export type StockResearchReport={asOf:string;latestSale:string;latestPurchase:string|null;at:string;coverage:Record<StockPeriod,number>;rows:StockResearchRow[]};
+export type StockResearchReport={asOf:string;latestSale:string;latestPurchase:string|null;at:string;coverage:Record<StockPeriod,number>;rows:StockResearchRow[];stale?:boolean;warning?:string};
 export type StockResearchDetail={months:{month:string;sales:number;purchases:number}[];purchases:{date:string;supplier:string;unit:string;qty:number;factor:number;received:number;location:string}[]};
 export function stockWindow(end:string,days:number){
  if(!validDate(end)||!Number.isInteger(days)||days<1||days>366)throw Error('Periode riset tidak valid.');
  const date=new Date(end+'T00:00:00Z');date.setUTCDate(date.getUTCDate()-days+1);return date.toISOString().slice(0,10);
+}
+export function researchCoverage(asOf:string,days:number,earliestSale:string|null){
+ const start=stockWindow(asOf,days);
+ if(!validDate(earliestSale)||earliestSale>asOf)return 0;
+ const dataStart=earliestSale>start?earliestSale:start;
+ return Math.min(days,Math.round((Date.parse(asOf+'T00:00:00Z')-Date.parse(dataStart+'T00:00:00Z'))/86400000)+1);
+}
+export function isDeadStockRow(row:Pick<StockResearchRow,'stock'|'sales'|'invalidSales'>,coverage90:number){
+ return coverage90===90&&!row.invalidSales&&row.stock!==null&&row.stock>0&&row.sales[90]===0;
 }
 export function validStockParameters(v:unknown):v is SupplierStockParameters[]{
  if(!Array.isArray(v)||v.length>10000)return false;

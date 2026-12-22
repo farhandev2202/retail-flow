@@ -28,24 +28,25 @@ import { validateCurrentSelection,validateDraftMaster } from './utils/liveCatalo
 import { receiveReplacement } from './utils/supplierOperations';
 import {reviseSentOrder,type OrderRevisionInput} from './utils/orderRevision';
 import { PurchaseOrderList } from './components/PurchaseOrderList';
-import { WarehouseReceivingView } from './components/WarehouseReceivingView';
 import { BackupSettings } from './components/BackupSettings';
 import {CompanyProfileSettings} from './components/CompanyProfileSettings';
 import {resolveCompanyProfile,documentHeaderFromProfile,nextPOSequence,formatPONumber} from './utils/companyProfile';
 import type { POItem, Product, PurchaseOrder, TabView, CompanyProfile, SupplierTerm } from './types/inventory';
 import { groupSelectedOrderItems,overlappingOrders,openOrderIndex,indexedOpenQuantity,recommendedFromOpen } from './utils/workflow';
 import {orderBaseQuantity} from './utils/units';
-import { applyReceipt, canCancelOrder, correctReceiptQuantity, canReceiveOrder } from './utils/operations';
+import { canCancelOrder, correctReceiptQuantity, canReceiveOrder } from './utils/operations';
 import type { SelectedOrderItem } from './utils/workflow';
 import { downloadWorkspace, useWorkspaceDatabase } from './utils/workspaceDatabase';
 import {formatSyncedAt} from './utils/syncFreshness';
+import {useAdminSession} from './utils/adminSession';
 
 
 export function App() {
+  const adminSession = useAdminSession();
   const [activeTab, setActiveTab] = useState<TabView>('dashboard');
   const [dashboardView,setDashboardView]=useState<'operations'|'retail'>('operations');
   const [backupName,setBackupName]=useState('');
-  const [warehouseTab,setWarehouseTab]=useState<'receiving'|'returns'|'realization'>('receiving');
+  const [warehouseTab,setWarehouseTab]=useState<'realization'|'returns'>('realization');
   const [financePO,setFinancePO]=useState<string>();
   const [financeTab,setFinanceTab]=useState<'invoices'|'terms'>('invoices');
   const [supplierTerms,setSupplierTerms]=useState<SupplierTerm[]>([]);
@@ -59,15 +60,13 @@ export function App() {
   const profile=resolveCompanyProfile({companyProfile,orders});
   const documentHeader=documentHeaderFromProfile(profile);
   const replaceWorkspace=useCallback((state:{orders:PurchaseOrder[];products:Product[];supplierTerms?:SupplierTerm[];companyProfile?:CompanyProfile;stockParameters?:SupplierStockParameters[]})=>{setOrders(state.orders);setSupplierTerms(state.supplierTerms??[]);setCompanyProfile(state.companyProfile);setStockParameters(state.stockParameters??[]);},[]);
-  const workspace = useWorkspaceDatabase({orders,products:[],supplierTerms,companyProfile,stockParameters},replaceWorkspace);
+  const workspace = useWorkspaceDatabase({orders,products:[],supplierTerms,companyProfile,stockParameters},replaceWorkspace,adminSession?.expire);
 
   const [isCreatePOOpen, setIsCreatePOOpen] = useState(false);
   const [editingDraftId, setEditingDraftId] = useState<string | null>(null);
   const [prefillProductId, setPrefillProductId] = useState<string | undefined>(undefined);
   const [selectedPOId, setSelectedPOId] = useState<string | null>(null);
-  const [activeReceivingPOId, setActiveReceivingPOId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const posting = useRef(new Set<string>());
   const validating=useRef(false);
   const [validatingPO,setValidatingPO]=useState(false);
   const navigate=(tab:TabView)=>{if(tab!==activeTab){setCatalogVisit(n=>n+1);setActiveTab(tab);}};
@@ -168,34 +167,14 @@ export function App() {
 
   const handleStartReceiving = (poId: string) => {
     const order=orders.find(o=>o.id===poId);
-    if(!order||!canReceiveOrder(order)){setToast('PO tidak tersedia untuk penerimaan biasa. Periksa realisasi PO.');return;}
-    setActiveReceivingPOId(poId);
-    setWarehouseTab('receiving');
+    if(!order||order.status!=='sent'){setToast('PO tidak tersedia untuk pengecekan kedatangan.');return;}
+    setWarehouseTab('realization');
     navigate('warehouse');
   };
 
   const handleSelectPOFromDashboard = (poId: string) => {
     setSelectedPOId(poId);
     navigate('po');
-  };
-
-  const handleCompleteReceiving = (
-    poId: string,
-    checkedItems: POItem[],
-    meta: { checkedBy: string; deliveryNoteNo: string; summaryNote: string }
-  ) => {
-    const key=poId+':'+meta.deliveryNoteNo.trim().toLowerCase();
-    if(posting.current.has(key)) {setToast('Surat jalan sudah diposting.');return;}
-    try {
-      const order=orders.find(o=>o.id===poId);
-      if(!order)throw new Error('PO tidak ditemukan.');
-      if(workspace.mode!=='ready')throw new Error('SQLite belum siap.');
-      const result=applyReceipt(order,checkedItems,meta);
-      posting.current.add(key);
-      setOrders(prev=>prev.map(o=>o.id===poId?result.order:o));
-      setActiveReceivingPOId(null);
-      setToast('Penerimaan: menunggu penyimpanan SQLite.');
-    }catch(error){setToast(error instanceof Error?error.message:'Penerimaan gagal.');}
   };
 
   const handleCancelPO = (id:string,reason:string) => {
@@ -285,9 +264,10 @@ export function App() {
           </div>
           <span role="status" className={'workspace-state '+(workspace.mode==='ready'?'workspace-state-ready':'workspace-state-pending')}>{workspace.mode==='ready'?'SQLite lokal':workspace.mode==='saving'?'Menyimpan ke SQLite…':'SQLite belum siap'}</span>
           {workspace.mode==='ready'&&workspace.lastSyncedAt>0&&<span role="status" className={'text-xs '+(workspace.stale?'font-medium text-[#7C460C]':'text-[#52616E]')}>{workspace.stale?'Data mungkin tertinggal · ':'Sinkron '}{formatSyncedAt(workspace.lastSyncedAt)}</span>}
+          {adminSession&&<button type="button" onClick={()=>void adminSession.logout()} className="min-h-10 rounded-md border border-[#BCC8D1] bg-white px-3 text-xs font-medium text-[#202D35]">Keluar</button>}
         </div>
         <nav aria-label="Menu utama" className="workspace-nav mx-auto max-w-[1800px] px-3 sm:px-6">
-          {navItems.map(({id,label,icon:Icon,badge}) => <button key={id} type="button" disabled={workspace.mode==='connecting'||workspace.mode==='saving'||validatingPO} aria-current={activeTab===id?'page':undefined} onClick={()=>{navigate(id);if(id!=='warehouse')setActiveReceivingPOId(null);if(id==='finance'){setFinancePO(undefined);setFinanceTab('invoices');}}} className={'workspace-nav-item '+(activeTab===id?'workspace-nav-active':'')}><Icon className="h-4 w-4" aria-hidden="true"/>{label}{!!badge&&<span className="text-xs tabular-nums">({badge})</span>}</button>)}
+          {navItems.map(({id,label,icon:Icon,badge}) => <button key={id} type="button" disabled={workspace.mode==='connecting'||workspace.mode==='saving'||validatingPO} aria-current={activeTab===id?'page':undefined} onClick={()=>{navigate(id);if(id==='finance'){setFinancePO(undefined);setFinanceTab('invoices');}}} className={'workspace-nav-item '+(activeTab===id?'workspace-nav-active':'')}><Icon className="h-4 w-4" aria-hidden="true"/>{label}{!!badge&&<span className="text-xs tabular-nums">({badge})</span>}</button>)}
         </nav>
       </header>
       {(workspace.mode==='error'||workspace.mode==='conflict')&&<div role="alert" className="mx-auto max-w-[1800px] border-b border-amber-300 bg-amber-50 px-6 py-3 text-sm text-amber-900">Penyimpanan SQLite terhenti. Unduh backup JSON sebelum memuat ulang. <button type="button" onClick={()=>navigate('settings')} className="font-semibold underline">Periksa pengaturan</button></div>}
@@ -326,20 +306,9 @@ export function App() {
               />
             )}
 
-            {activeTab === 'warehouse' && <div className="mb-4 flex flex-wrap gap-2">{(['receiving','returns','realization'] as const).map(tab=><button key={tab} type="button" aria-pressed={warehouseTab===tab} onClick={()=>{setWarehouseTab(tab);setActiveReceivingPOId(null);if(tab==='realization'&&workspace.mode==='ready')void workspace.connect();}} className={'workspace-subtab '+(warehouseTab===tab?'bg-[#216B57] text-white':'border bg-white')}>{tab==='receiving'?'Pengecekan barang':tab==='returns'?'Retur Supplier':'Realisasi & evaluasi'}</button>)}</div>}
-            {activeTab==='warehouse'&&warehouseTab==='realization'&&<AdminRealization orders={orders} enabled={workspace.mode==='ready'} onRefresh={workspace.connect}/>}
+            {activeTab === 'warehouse' && <div className="mb-4 flex flex-wrap gap-2">{(['realization','returns'] as const).map(tab=><button key={tab} type="button" aria-pressed={warehouseTab===tab} onClick={()=>{setWarehouseTab(tab);if(tab==='realization'&&workspace.mode==='ready')void workspace.connect();}} className={'workspace-subtab '+(warehouseTab===tab?'bg-[#216B57] text-white':'border bg-white')}>{tab==='realization'?'Kedatangan & Realisasi':'Retur Supplier'}</button>)}</div>}
+            {activeTab==='warehouse'&&warehouseTab==='realization'&&<AdminRealization orders={orders} products={products} enabled={workspace.mode==='ready'} defaultAdminName={(profile.adminName||profile.signatory||'').trim()} onRefresh={workspace.connect}/>}
             {activeTab==='warehouse'&&warehouseTab==='returns'&&<ReturnsView orders={orders} enabled={workspace.mode==='ready'} onUpdate={handleUpdateOrder} onReplace={handleReplacement}/>}
-            {activeTab === 'warehouse' && warehouseTab==='receiving' && (
-              <WarehouseReceivingView
-                key={activeReceivingPOId ?? 'queue'}
-                products={products}
-                orders={orders}
-                activeReceivingPOId={activeReceivingPOId}
-                onSelectReceivingPO={setActiveReceivingPOId}
-                onCompleteReceiving={handleCompleteReceiving}
-                onOpenFinance={openFinance}
-              />
-            )}
 
             {activeTab==='finance'&&<div className="mb-4 flex flex-wrap gap-2">{(['invoices','terms'] as const).map(tab=><button key={tab} type="button" aria-pressed={financeTab===tab} onClick={()=>{if(tab!==financeTab){setFinanceTab(tab);setCatalogVisit(n=>n+1);setFinancePO(undefined);}}} className={'workspace-subtab '+(financeTab===tab?'bg-[#216B57] text-white':'border bg-white')}>{tab==='invoices'?'Faktur & pembayaran':'Termin Supplier'}</button>)}</div>}
             {activeTab==='finance'&&financeTab==='invoices'&&<FinanceView key={financePO??'finance'} orders={orders} supplierTerms={supplierTerms} initialPOId={financePO} enabled={workspace.mode==='ready'} onUpdate={handleUpdateOrder}/>}

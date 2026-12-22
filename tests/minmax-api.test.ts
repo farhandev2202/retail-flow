@@ -15,6 +15,8 @@ test('minmax API is localhost-only and isolated preview cannot write MySQL',asyn
   const address=vite.httpServer?.address();
   assert.ok(address&&typeof address!=='string');
   const origin='http://127.0.0.1:'+address.port,url=origin+'/api/retail/minmax-edit';
+  assert.equal((await fetch(origin+'/config.json')).status,403);
+  assert.equal((await fetch(origin+'/release/config.json')).status,403);
   const r=await fetch(url);assert.equal(r.status,200);assert.deepEqual(await r.json(),{enabled:false,history:[]});
   const request={code:'TEST',unit:'PCS',expectedMin:'10',expectedMax:'50',min:'20',max:'60'};
   const send=(headers:Record<string,string>)=>fetch(url,{method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(request)});
