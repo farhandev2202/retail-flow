@@ -1,9 +1,10 @@
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { join, relative, resolve, dirname } from 'node:path';
 import { rolldown } from 'rolldown';
 import { setConsoleSubsystem } from './pe-subsystem.mjs';
 import { buildUpdater } from './build-updater.mjs';
+import { detectMysqlCli } from '../server/config.ts';
 
 const root = process.cwd();
 const buildDir = resolve(root, '.build-exe');
@@ -28,19 +29,38 @@ function collectAssets(dir, base = dir, out = {}) {
   return out;
 }
 
-console.log('[1/5] Membersihkan folder sementara .build-exe ...');
+function copyMysqlClient(targetDir) {
+  const override = process.env.MYSQL_CLIENT_DIR?.trim();
+  const cli = override ? join(override, 'mysql.exe') : detectMysqlCli(root);
+  if (!cli || !existsSync(cli)) {
+    throw new Error('Client MySQL tidak ditemukan untuk dibundel. Set MYSQL_CLIENT_DIR ke folder berisi mysql.exe.');
+  }
+  const sourceDir = dirname(cli);
+  const system32 = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32');
+  const files = ['mysql.exe', 'libcrypto-3-x64.dll', 'libssl-3-x64.dll', 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll'];
+  rmSync(targetDir, { recursive: true, force: true });
+  mkdirSync(targetDir, { recursive: true });
+  for (const file of files) {
+    const from = [join(sourceDir, file), join(system32, file)].find((candidate) => existsSync(candidate));
+    if (!from) throw new Error(`File client MySQL tidak ditemukan: ${file} (dicari di ${sourceDir} dan ${system32})`);
+    copyFileSync(from, join(targetDir, file));
+  }
+  console.log(`      Client MySQL dari ${sourceDir} disalin ke ${relative(root, targetDir)} (${files.length} file)`);
+}
+
+console.log('[1/7] Membersihkan folder sementara .build-exe ...');
 rmSync(buildDir, { recursive: true, force: true });
 mkdirSync(buildDir, { recursive: true });
 mkdirSync(releaseDir, { recursive: true });
 
-console.log('[2/5] Menjalankan build frontend (npm run build) ...');
+console.log('[2/7] Menjalankan build frontend (npm run build) ...');
 execFileSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['run', 'build'], {
   cwd: root,
   stdio: 'inherit',
   shell: process.platform === 'win32',
 });
 
-console.log('[3/5] Membundle server/prod-server.ts menjadi CommonJS ...');
+console.log('[3/7] Membundle server/prod-server.ts menjadi CommonJS ...');
 const bundle = await rolldown({
   input: join(root, 'server', 'prod-server.ts'),
   platform: 'node',
@@ -53,7 +73,7 @@ await bundle.write({
 });
 await bundle.close();
 
-console.log('[4/5] Membuat Node.js SEA blob (beserta aset dist/ di dalam .exe) ...');
+console.log('[4/7] Membuat Node.js SEA blob (beserta aset dist/ di dalam .exe) ...');
 const assets = collectAssets(distDir);
 console.log(`      Aset frontend disematkan: ${Object.keys(assets).length} file`);
 writeFileSync(
@@ -77,7 +97,7 @@ execFileSync(process.execPath, ['--experimental-sea-config', seaConfigPath], {
   stdio: 'inherit',
 });
 
-console.log('[5/5] Membuat release/RetailServer.exe & merapikan folder release ...');
+console.log('[5/7] Membuat release/RetailServer.exe & merapikan folder release ...');
 if (existsSync(exePath)) rmSync(exePath, { force: true });
 copyFileSync(process.execPath, exePath);
 
@@ -130,11 +150,15 @@ if (!existsSync(releaseConfig)) {
   copyFileSync(join(root, 'config.example.json'), releaseConfig);
 }
 
-console.log('[6/6] Membangun RetailUpdater.exe ...');
+console.log('[6/7] Menyalin client MySQL ke release/mysql ...');
+copyMysqlClient(join(releaseDir, 'mysql'));
+
+console.log('[7/7] Membangun RetailUpdater.exe ...');
 const updaterPath = buildUpdater(root);
 
 console.log(`\nSELESAI! Hasil build mandiri (tanpa folder dist/) versi ${appVersion} ada di:`);
 console.log(`  - ${exePath}`);
 console.log(`  - ${updaterPath}`);
+console.log(`  - ${join(releaseDir, 'mysql')} (client MySQL bawaan, tanpa instalasi di PC lain)`);
 console.log(`  - ${releaseConfig}`);
 console.log(`  - ${join(releaseDir, 'data')} (otomatis dibuat/dipakai saat server berjalan)`);

@@ -84,7 +84,12 @@ export function detectLanIp(): string {
   );
 }
 
-export function detectMysqlCli(): string {
+export function detectMysqlCli(bundledBaseDir = process.cwd()): string {
+  // 0. Bundled MySQL client shipped next to the exe (release/mysql/mysql.exe)
+  for (const candidate of [join(bundledBaseDir, 'mysql', 'mysql.exe'), join(bundledBaseDir, 'mysql', 'bin', 'mysql.exe')]) {
+    if (existsSync(candidate)) return candidate;
+  }
+
   // 1. Check Laragon mysql installations (prefer newest MySQL 8+ client)
   const laragonBases = ['D:\\laragon\\bin\\mysql', 'C:\\laragon\\bin\\mysql'];
   for (const base of laragonBases) {
@@ -163,7 +168,7 @@ export function loadOrCreateAppConfig(baseDir: string): {
   }
 
   const explicitCli = (parsed.mysqlCli ?? parsed.retailMysql?.cliPath ?? '').trim();
-  const detectedCli = explicitCli ? '' : detectMysqlCli();
+  const detectedCli = explicitCli ? '' : detectMysqlCli(baseDir);
   const cliPath = explicitCli || detectedCli;
 
   let pinsChanged = false;

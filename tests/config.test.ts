@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync,writeFileSync,rmSync} from 'node:fs';
+import {mkdirSync,mkdtempSync,writeFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {applyConfigToEnv,loadOrCreateAppConfig,loadRetailEnv} from '../server/config.ts';
@@ -38,6 +38,26 @@ test('env retail takes precedence over config defaults; config only fills missin
   assert.equal(process.env.TESTER_LOAD_ENV_TEST,'keep');
  }finally{
   for(const k of keys){if(saved[k]===undefined)delete process.env[k];else process.env[k]=saved[k];}
+  rmSync(dir,{recursive:true,force:true});
+ }
+});
+
+test('bundled mysql client next to exe is auto-detected; explicit mysqlCli still wins',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'retail-config-'));
+ try{
+  mkdirSync(join(dir,'mysql'),{recursive:true});
+  const bundled=join(dir,'mysql','mysql.exe');
+  writeFileSync(bundled,'','utf8');
+  writeFileSync(join(dir,'config.json'),JSON.stringify({adminPin:'123456',warehousePin:'123456',database:'retail_db',user:'root',password:''}),'utf8');
+  const auto=loadOrCreateAppConfig(dir);
+  assert.equal(auto.config.retailMysql.cliPath,bundled);
+  assert.equal(auto.mysqlAutoDetected,true);
+
+  writeFileSync(join(dir,'config.json'),JSON.stringify({adminPin:'123456',warehousePin:'123456',mysqlCli:'C:/custom/mysql.exe',database:'retail_db',user:'root'}),'utf8');
+  const explicit=loadOrCreateAppConfig(dir);
+  assert.equal(explicit.config.retailMysql.cliPath,'C:/custom/mysql.exe');
+  assert.equal(explicit.mysqlAutoDetected,false);
+ }finally{
   rmSync(dir,{recursive:true,force:true});
  }
 });
