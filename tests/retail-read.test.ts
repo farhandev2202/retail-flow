@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decodeRetailRows, validateRetailPeriod, summarizeRetail, retailSalesQuery } from '../server/retail-read.ts';
+import { decodeRetailRows, describeMysqlFailure, validateRetailPeriod, summarizeRetail, retailSalesQuery } from '../server/retail-read.ts';
 test('legacy hex decoder keeps leading zero, null and UTF-8',()=>{
  const hex=(s)=>Buffer.from(s,'utf8').toString('hex');
  assert.deepEqual(decodeRetailRows(hex('001')+'\tNULL\t'+hex('Kopi é')+'\n',['code','supplier','name']),[{code:'001',supplier:null,name:'Kopi é'}]);
@@ -10,6 +10,16 @@ test('period is inclusive and bounded, invalid calendar dates rejected',()=>{
  assert.equal(validateRetailPeriod('2026-12-01','2026-12-14'),14);
  assert.throws(()=>validateRetailPeriod('2026-02-30','2026-03-01'));
  assert.throws(()=>validateRetailPeriod("2026-01-01' OR 1=1",'2026-12-01'));
+});
+test('mysql failure surfaces the real MySQL error and timeout cause',()=>{
+ const warning='mysql: [Warning] Using a password on the command line interface can be insecure.\n';
+ assert.equal(describeMysqlFailure(warning+"ERROR 2003 (HY000): Can't connect to MySQL server on '192.168.10.5:3306' (10061)\n"),
+  "Pembacaan MySQL retail gagal: ERROR 2003 (HY000): Can't connect to MySQL server on '192.168.10.5:3306' (10061)");
+ assert.match(describeMysqlFailure("ERROR 1045 (28000): Access denied for user 'root'@'192.168.10.5' (using password: YES)"),/ERROR 1045/);
+ assert.equal(describeMysqlFailure('',{killed:true}),'Pembacaan MySQL retail gagal: waktu koneksi habis (timeout).');
+ assert.match(describeMysqlFailure('',{code:'EACCES'}),/EACCES/);
+ assert.equal(describeMysqlFailure('',{code:1}),'Pembacaan MySQL retail gagal (kode keluar 1). Periksa klien, jaringan, dan akun MySQL.');
+ assert.equal(describeMysqlFailure(''),'Pembacaan MySQL retail gagal. Periksa klien, jaringan, dan akun MySQL.');
 });
 test('sales query counts only completed, non-held sales within the inclusive date range',()=>{
  const sql=retailSalesQuery('2026-12-01','2026-12-14');

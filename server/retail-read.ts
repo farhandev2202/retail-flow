@@ -4,6 +4,16 @@ import {validDate} from '../src/utils/dates.ts';
 import {classifyStock} from '../src/utils/stockClassification.ts';
 
 type Row=Record<string,string|null>;
+export function describeMysqlFailure(stderr:string|undefined,error?:{killed?:boolean;code?:string|number|null;signal?:string|null}):string{
+ const lines=String(stderr??'').split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
+ const detail=lines.find(line=>/^ERROR\s+\d+/i.test(line))??lines.find(line=>/ERROR/i.test(line)&&!/^mysql:\s*\[Warning\]/i.test(line));
+ if(detail)return 'Pembacaan MySQL retail gagal: '+detail.slice(0,300);
+ if(error?.killed)return 'Pembacaan MySQL retail gagal: waktu koneksi habis (timeout).';
+ if(typeof error?.code==='string'&&error.code)return `Pembacaan MySQL retail gagal: proses mysql.exe gagal dijalankan (${error.code}).`;
+ if(error?.signal)return `Pembacaan MySQL retail gagal: proses mysql.exe dihentikan (${error.signal}).`;
+ if(typeof error?.code==='number'&&error.code!==0)return `Pembacaan MySQL retail gagal (kode keluar ${error.code}). Periksa klien, jaringan, dan akun MySQL.`;
+ return 'Pembacaan MySQL retail gagal. Periksa klien, jaringan, dan akun MySQL.';
+}
 export function decodeRetailRows(output:string,fields:string[]):Row[]{
  if(!output)return [];
  const decoder=new TextDecoder('utf-8',{fatal:true});
@@ -88,7 +98,7 @@ async function select(c:NonNullable<ReturnType<typeof config>>,query:string,fiel
      select(c,query,fields,'latin1').then(ok,fail);
      return;
     }
-    fail(new Error('Pembacaan MySQL retail gagal. Periksa klien, jaringan, dan akun MySQL.'));return;
+    fail(new Error(describeMysqlFailure(stderr,error)));return;
    }
    try{ok(decodeRetailRows(stdout,fields));}catch(err){fail(err);}
   });
