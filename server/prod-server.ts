@@ -5,9 +5,10 @@ import { dirname, extname, join, normalize, resolve } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { applyConfigToEnv, detectLanIp, loadOrCreateAppConfig, loadRetailEnv, resolveAppBaseDir } from './config.ts';
+import { ensureBundledMysqlClient } from './bundled-mysql.ts';
 import { createWorkspaceHandler } from './vite-workspace.ts';
 import { createWarehouseServer } from './warehouse-server.ts';
-import { hasEmbeddedDist, readEmbeddedAsset } from './static-assets.ts';
+import { hasEmbeddedDist, readEmbeddedAsset, readEmbeddedRawAsset } from './static-assets.ts';
 import { isPrivatePath } from './private-paths.ts';
 import { createUpdateManager } from './updater.ts';
 
@@ -84,6 +85,7 @@ function showMessageBox(text: string, title = 'Retail Workbench'): void {
 async function start(): Promise<void> {
   const baseDir = resolveAppBaseDir();
   loadRetailEnv(baseDir);
+  ensureBundledMysqlClient(baseDir, readEmbeddedRawAsset);
   const { config, created, pinsChanged, mysqlAutoDetected } = loadOrCreateAppConfig(baseDir);
   const guiMode = process.platform === 'win32' && !process.stdout.isTTY;
   const { dataDir } = applyConfigToEnv(config, baseDir);

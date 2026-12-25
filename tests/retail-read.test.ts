@@ -20,6 +20,8 @@ test('mysql failure surfaces the real MySQL error and timeout cause',()=>{
  assert.match(describeMysqlFailure('',{code:'EACCES'}),/EACCES/);
  assert.equal(describeMysqlFailure('',{code:1}),'Pembacaan MySQL retail gagal (kode keluar 1). Periksa klien, jaringan, dan akun MySQL.');
  assert.equal(describeMysqlFailure(''),'Pembacaan MySQL retail gagal. Periksa klien, jaringan, dan akun MySQL.');
+ assert.equal(describeMysqlFailure("mysql: unknown option '--no-login-paths'\n",{code:2},'C:\\app\\mysql\\mysql.exe'),
+  "Pembacaan MySQL retail gagal (C:\\app\\mysql\\mysql.exe): mysql: unknown option '--no-login-paths'");
 });
 test('sales query counts only completed, non-held sales within the inclusive date range',()=>{
  const sql=retailSalesQuery('2026-12-01','2026-12-14');

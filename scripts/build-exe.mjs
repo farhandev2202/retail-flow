@@ -29,7 +29,7 @@ function collectAssets(dir, base = dir, out = {}) {
   return out;
 }
 
-function copyMysqlClient(targetDir) {
+function resolveMysqlClientFiles() {
   const override = process.env.MYSQL_CLIENT_DIR?.trim();
   const cli = override ? join(override, 'mysql.exe') : detectMysqlCli(root);
   if (!cli || !existsSync(cli)) {
@@ -37,15 +37,21 @@ function copyMysqlClient(targetDir) {
   }
   const sourceDir = dirname(cli);
   const system32 = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32');
-  const files = ['mysql.exe', 'libcrypto-3-x64.dll', 'libssl-3-x64.dll', 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll'];
-  rmSync(targetDir, { recursive: true, force: true });
-  mkdirSync(targetDir, { recursive: true });
-  for (const file of files) {
+  const names = ['mysql.exe', 'libcrypto-3-x64.dll', 'libssl-3-x64.dll', 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll'];
+  const files = {};
+  for (const file of names) {
     const from = [join(sourceDir, file), join(system32, file)].find((candidate) => existsSync(candidate));
     if (!from) throw new Error(`File client MySQL tidak ditemukan: ${file} (dicari di ${sourceDir} dan ${system32})`);
-    copyFileSync(from, join(targetDir, file));
+    files[file] = from;
   }
-  console.log(`      Client MySQL dari ${sourceDir} disalin ke ${relative(root, targetDir)} (${files.length} file)`);
+  return { sourceDir, files };
+}
+
+function copyMysqlClient(targetDir, client) {
+  rmSync(targetDir, { recursive: true, force: true });
+  mkdirSync(targetDir, { recursive: true });
+  for (const [file, from] of Object.entries(client.files)) copyFileSync(from, join(targetDir, file));
+  console.log(`      Client MySQL dari ${client.sourceDir} disalin ke ${relative(root, targetDir)} (${Object.keys(client.files).length} file)`);
 }
 
 console.log('[1/7] Membersihkan folder sementara .build-exe ...');
@@ -73,9 +79,13 @@ await bundle.write({
 });
 await bundle.close();
 
-console.log('[4/7] Membuat Node.js SEA blob (beserta aset dist/ di dalam .exe) ...');
-const assets = collectAssets(distDir);
-console.log(`      Aset frontend disematkan: ${Object.keys(assets).length} file`);
+console.log('[4/7] Membuat Node.js SEA blob (beserta aset dist/ & client MySQL di dalam .exe) ...');
+const frontendAssets = collectAssets(distDir);
+const mysqlClient = resolveMysqlClientFiles();
+const mysqlAssets = Object.fromEntries(Object.entries(mysqlClient.files).map(([name, from]) => [`mysql/${name}`, from]));
+const assets = { ...frontendAssets, ...mysqlAssets };
+console.log(`      Aset frontend disematkan: ${Object.keys(frontendAssets).length} file`);
+console.log(`      Client MySQL disematkan: ${Object.keys(mysqlAssets).length} file`);
 writeFileSync(
   seaConfigPath,
   JSON.stringify(
@@ -151,7 +161,7 @@ if (!existsSync(releaseConfig)) {
 }
 
 console.log('[6/7] Menyalin client MySQL ke release/mysql ...');
-copyMysqlClient(join(releaseDir, 'mysql'));
+copyMysqlClient(join(releaseDir, 'mysql'), mysqlClient);
 
 console.log('[7/7] Membangun RetailUpdater.exe ...');
 const updaterPath = buildUpdater(root);
