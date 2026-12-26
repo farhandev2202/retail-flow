@@ -1,7 +1,8 @@
 import {DatabaseSync} from 'node:sqlite';
 import type {StockResearchReport} from '../src/utils/minMaxAnalysis.ts';
-export function createResearchCache(file:string){
- const db=new DatabaseSync(file);
+export function createResearchCache(file:string|DatabaseSync){
+ const owns=typeof file!=='string';
+ const db=owns?file:new DatabaseSync(file);
  db.exec('PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS research_cache_v1(id INTEGER PRIMARY KEY CHECK(id=1), report TEXT NOT NULL)');
  let pending:Promise<StockResearchReport>|null=null;
  return {
@@ -10,6 +11,6 @@ export function createResearchCache(file:string){
  if(!pending)pending=Promise.resolve().then(load).then(report=>{db.prepare('INSERT INTO research_cache_v1 VALUES(1,?) ON CONFLICT(id) DO UPDATE SET report=excluded.report').run(JSON.stringify(report));return report;}).finally(()=>{pending=null;});
  return pending;
  },
- close(){db.close();}
+ close(){if(!owns)db.close();}
  };
 }

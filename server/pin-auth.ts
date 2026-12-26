@@ -6,6 +6,7 @@ const WINDOW_MS = 5 * 60_000;
 const BLOCK_MS = 5 * 60_000;
 const MAX_FAILURES = 5;
 const SESSION_MS = 12 * 60 * 60_000;
+const SESSION_MAX_AGE_SEC = SESSION_MS / 1000;
 
 export function validPin(value: string): boolean {
   return PIN_PATTERN.test(value);
@@ -83,7 +84,7 @@ export function createPinAuth(options: { pin: string; cookieName: string }): Pin
       for (const [token, expires] of sessions) if (expires <= now) sessions.delete(token);
       const token = randomBytes(32).toString('base64url');
       sessions.set(token, now + SESSION_MS);
-      res.setHeader('Set-Cookie', `${options.cookieName}=${token}; HttpOnly; SameSite=Strict; Path=/${requestIsSecure(req) ? '; Secure' : ''}`);
+      res.setHeader('Set-Cookie', `${options.cookieName}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_MAX_AGE_SEC}${requestIsSecure(req) ? '; Secure' : ''}`);
     },
     authenticated(req) {
       const token = cookieValue(req, options.cookieName);

@@ -165,13 +165,14 @@ export function validWorkspace(value:unknown):value is Workspace{
  return (value.orders as PurchaseOrder[]).every(o=>validOrderHistory(o)&&validOrderRevisionHistory(o)&&validRealizationHistory(o))&&validSupplierOperations(value.orders as PurchaseOrder[]);
 }
 
-export function createWorkspaceStore(file:string){
+export function createWorkspaceStore(file:string,shared?:DatabaseSync){
  mkdirSync(dirname(file),{recursive:true});
- const db=new DatabaseSync(file);
+ const ownsConnection=!shared;
+ const db=shared??new DatabaseSync(file);
  try{
  db.exec('PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; CREATE TABLE IF NOT EXISTS workspace_audit (revision INTEGER PRIMARY KEY, updated_at TEXT NOT NULL, products INTEGER NOT NULL, orders INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS transaction_audit (id INTEGER PRIMARY KEY, revision INTEGER NOT NULL, at TEXT NOT NULL, entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, action TEXT NOT NULL, before_json TEXT, after_json TEXT); CREATE INDEX IF NOT EXISTS transaction_audit_entity ON transaction_audit(entity_type,entity_id,revision)');
  migrateWorkspace(db,validWorkspace);
- }catch(e){db.close();throw e;}
+ }catch(e){if(ownsConnection)db.close();throw e;}
  const read=()=>{
   if(db.isTransaction)return readStoredWorkspace(db);
   db.exec('BEGIN');
@@ -235,5 +236,5 @@ export function createWorkspaceStore(file:string){
   backup(safety);
   return save(expected,transform(state as Workspace));
  };
- return {read,save,backup,restore,close:()=>db.close()};
+	return {read,save,backup,restore,sqlite:db,close:()=>{if(ownsConnection)db.close();}};
 }

@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+﻿import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import {validDate} from '../src/utils/dates.ts';
 import {classifyStock} from '../src/utils/stockClassification.ts';
@@ -34,7 +34,7 @@ export function validateRetailPeriod(from:string,to:string):number{
   return Date.parse(value+'T00:00:00Z');
  };
  const days=(parse(to)-parse(from))/86400000+1;
- if(days<1||days>366)throw new Error('Periode harus 1–366 hari.');
+ if(days<1||days>366)throw new Error('Periode harus 1â€“366 hari.');
  return days;
 }
 const num=(v:string|null|undefined)=>v===null||v===undefined||!v.trim()||!Number.isFinite(Number(v))?null:Number(v);
@@ -151,12 +151,11 @@ const between=(field:string,from:string,to:string)=>field+" BETWEEN '"+from+"' A
 const numbers=(row:Row|undefined,key:string)=>num(row?.[key])??0;
 const byCode=(rows:Row[])=>new Map(rows.map(r=>[r.code,r]));
 const periodMap=<T>(fn:(p:StockPeriod)=>T)=>Object.fromEntries(periods.map(p=>[p,fn(p)])) as Record<StockPeriod,T>;
-let researchBusy=false;
-export async function readStockResearch():Promise<StockResearchReport>{
- if(researchBusy)throw Error('Riset sedang diproses. Coba kembali setelah selesai.');
+let mysqlTail:Promise<unknown>=Promise.resolve();
+const enqueueMysql=<T>(task:()=>Promise<T>)=>{const run=mysqlTail.then(task,task);mysqlTail=run.then(()=>undefined,()=>undefined);return run;};
+let researchPending:Promise<StockResearchReport>|null=null;
+async function loadStockResearch():Promise<StockResearchReport>{
  const c=config();if(!c)throw Error('MySQL retail belum dikonfigurasi.');
- researchBusy=true;
- try{
   const dateFields={last:'MAX(p.tanggal)',first:'MIN(p.tanggal)'};
   const [salesLast]=await select(c,'SELECT '+projection(dateFields)+' FROM penjualan p WHERE '+saleCondition,Object.keys(dateFields));
   const [purchaseLast]=await select(c,'SELECT '+projection({last:dateFields.last})+' FROM pembelian p WHERE '+purchaseCondition,['last']);
@@ -180,11 +179,15 @@ export async function readStockResearch():Promise<StockResearchReport>{
   return {asOf,latestSale,latestPurchase,at:master.at,coverage:periodMap(p=>researchCoverage(asOf,p,earliestSale)),rows:master.rows.map(r=>{
    const s=sales.get(r.code),b=bought.get(r.code),days=numbers(b,'days'),first=b?.first??null,last=b?.last??null;
    return {...r,sales:periodMap(p=>numbers(s,'q'+p)),salesDays:periodMap(p=>numbers(s,'d'+p)),fractional:numbers(s,'fractional'),invalidSales:numbers(s,'invalid'),purchaseQty:numbers(b,'qty'),purchaseDays:days,firstPurchase:first,lastPurchase:last,purchaseInterval:days>1&&validDate(first)&&validDate(last)?(Date.parse(last)-Date.parse(first))/86400000/(days-1):null,invalidPurchase:numbers(b,'invalid'),returnsSold:numbers(returnsSold.get(r.code),'count'),returnsBought:numbers(returnsBought.get(r.code),'count'),mutations:numbers(mutations.get(r.code),'count'),corrections:numbers(corrections.get(r.code),'count')};
-  })};
- }finally{researchBusy=false;}
+	  })};
+}
+export function readStockResearch():Promise<StockResearchReport>{
+ if(!researchPending)researchPending=enqueueMysql(loadStockResearch).finally(()=>{researchPending=null;});
+ return researchPending;
 }
 export async function readStockResearchDetail(code:string,asOf:string):Promise<StockResearchDetail>{
  if(!validDate(asOf)||asOf<'2001-01-01'||asOf>jakartaDate(-1)||typeof code!=='string'||!code.trim()||code.length>25)throw Error('Barang atau periode riset tidak valid.');
+ return enqueueMysql(async()=>{
  const c=config();if(!c)throw Error('MySQL retail belum dikonfigurasi.');
  // Hex-encoded UTF-8 literal: no user-controlled SQL syntax.
  const match="i.kode_barang=CONVERT(X'"+Buffer.from(code,'utf8').toString('hex')+"' USING utf8mb4)";
@@ -198,4 +201,5 @@ export async function readStockResearchDetail(code:string,asOf:string):Promise<S
  const months:StockResearchDetail['months']=[],a=new Date(from.slice(0,7)+'-01T00:00:00Z');
  while(a.toISOString().slice(0,7)<=asOf.slice(0,7)){const month=a.toISOString().slice(0,7);months.push({month,sales:numbers(sale.find(r=>r.month===month),'qty'),purchases:numbers(buy.find(r=>r.month===month),'qty')});a.setUTCMonth(a.getUTCMonth()+1);}
  return {months,purchases:latest.map(r=>({date:r.date??'',supplier:r.supplier??'-',unit:r.unit??'-',qty:numbers(r,'qty'),factor:numbers(r,'factor'),received:numbers(r,'received'),location:r.location??'-'}))};
+ });
 }

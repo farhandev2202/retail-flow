@@ -24,7 +24,7 @@ test('PIN auth issues HttpOnly session cookies and clears them on logout', () =>
   assert.deepEqual(auth.attempt(req, '123456'), { ok: true });
   auth.startSession(req, res);
   const cookie = headers.get('set-cookie') ?? '';
-  assert.match(cookie, /^rf_test=[\w-]+; HttpOnly; SameSite=Strict; Path=\/$/);
+  assert.match(cookie, /^rf_test=[\w-]+; HttpOnly; SameSite=Strict; Path=\/; Max-Age=43200$/);
   const token = cookie.split(';')[0];
   assert.equal(auth.authenticated(fakeReq('127.0.0.1', token)), true);
   assert.equal(auth.authenticated(fakeReq('127.0.0.1', 'rf_test=wrong')), false);
@@ -39,14 +39,16 @@ test('session cookies are Secure over TLS or trusted HTTPS proxy and plain on HT
   const direct = { socket: { remoteAddress: '127.0.0.1', encrypted: true }, headers: {} } as unknown as IncomingMessage;
   const directRes = fakeRes();
   auth.startSession(direct, directRes.res);
-  assert.match(directRes.headers.get('set-cookie') ?? '', /^rf_test=[\w-]+; HttpOnly; SameSite=Strict; Path=\/; Secure$/);
+  assert.match(directRes.headers.get('set-cookie') ?? '', /^rf_test=[\w-]+; HttpOnly; SameSite=Strict; Path=\/; Max-Age=43200; Secure$/);
   const proxied = { socket: { remoteAddress: '127.0.0.1' }, headers: { 'x-forwarded-proto': 'https' } } as unknown as IncomingMessage;
   const proxyRes = fakeRes();
   auth.startSession(proxied, proxyRes.res);
   assert.match(proxyRes.headers.get('set-cookie') ?? '', /; Secure$/);
   const plainRes = fakeRes();
   auth.startSession(fakeReq(), plainRes.res);
-  assert.doesNotMatch(plainRes.headers.get('set-cookie') ?? '', /Secure/);
+  const plainCookie = plainRes.headers.get('set-cookie') ?? '';
+  assert.doesNotMatch(plainCookie, /Secure/);
+  assert.match(plainCookie, /Max-Age=43200/);
 });
 
 test('PIN auth locks out an IP after five failed attempts', () => {

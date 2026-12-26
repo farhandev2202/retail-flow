@@ -103,21 +103,20 @@ export function createWorkspaceHandler(dataDir?: string, options?: {pin?: string
      const code=new URL(req.url??'','http://localhost').searchParams.get('code');
      if(code===null){reply(res,200,{enabled:!!writer,history:[]});return;}
      if(!stockLimitCode(code))throw Error('SKU tidak valid.');
-     ensure();const audit=createMinMaxAudit(join(root,'tester.sqlite'));
-     try{reply(res,200,{enabled:!!writer,history:audit.history(code)});}finally{audit.close();}
+	     const audit=createMinMaxAudit(ensure().sqlite);
+	     reply(res,200,{enabled:!!writer,history:audit.history(code)});
      return;
     }
     if(req.method==='POST'){
      if(!writer){reply(res,503,{error:'Edit Min/Max MySQL tidak tersedia pada sesi ini.'});return;}
      const value=await body(req,4096);
-     ensure();const audit=createMinMaxAudit(join(root,'tester.sqlite'));
-     try{reply(res,200,await editStockLimits(value,writer,audit));}finally{audit.close();}
+	     reply(res,200,await editStockLimits(value,writer,createMinMaxAudit(ensure().sqlite)));
      return;
     }
     reply(res,405,{error:'Metode tidak didukung.'});return;
    }
    if(req.method==='GET'&&(pathname==='/api/retail/minmax'||pathname==='/api/retail/minmax-cache')){
-    ensure();const cache=researchCache??=createResearchCache(join(root,'tester.sqlite'));
+	    const cache=researchCache??=createResearchCache(ensure().sqlite);
     if(pathname==='/api/retail/minmax'){reply(res,200,await cache.refresh(readStockResearch));return;}
     const report=cache.read();
     if(!report){reply(res,200,null);return;}

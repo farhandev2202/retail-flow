@@ -9,8 +9,9 @@ export type MinMaxConnection={cli:string;host:string;port:number;database:string
 const conflict=()=>Error('Konflik versi Min/Max: barang atau nilai sudah berubah. Muat ulang riset sebelum menyimpan.');
 const uncertain=()=>Error('Hasil update belum dapat diverifikasi. Jangan ulangi penyimpanan; muat ulang riset dan periksa riwayat.');
 
-export function createMinMaxAudit(file:string){
- const db=new DatabaseSync(file);
+export function createMinMaxAudit(file:string|DatabaseSync){
+ const owns=typeof file!=='string';
+ const db=owns?file:new DatabaseSync(file);
  try{db.exec(`PRAGMA busy_timeout=5000; PRAGMA synchronous=FULL;
   CREATE TABLE IF NOT EXISTS minmax_audit(
    id INTEGER PRIMARY KEY, at TEXT NOT NULL, code TEXT NOT NULL, unit TEXT NOT NULL,
@@ -18,7 +19,7 @@ export function createMinMaxAudit(file:string){
    status TEXT NOT NULL CHECK(status IN ('pending','applied','conflict','uncertain'))
   ) STRICT;
   CREATE INDEX IF NOT EXISTS minmax_audit_code ON minmax_audit(code,id DESC);`);}
- catch(error){db.close();throw error;}
+ catch(error){if(!owns)db.close();throw error;}
  return {
   begin(edit:StockLimitEdit){
    const result=db.prepare("INSERT INTO minmax_audit(at,code,unit,expected_min,expected_max,new_min,new_max,status) VALUES(?,?,?,?,?,?,?,'pending')").run(new Date().toISOString(),edit.code,edit.unit,edit.expectedMin,edit.expectedMax,edit.min,edit.max);
@@ -26,7 +27,7 @@ export function createMinMaxAudit(file:string){
   },
   finish(id:number,status:Exclude<StockLimitAudit['status'],'pending'>){if(db.prepare("UPDATE minmax_audit SET status=? WHERE id=? AND status='pending'").run(status,id).changes!==1)throw Error('Pencatatan histori Min/Max gagal.');},
   history(code:string){if(!stockLimitCode(code))throw Error('SKU tidak valid.');return db.prepare('SELECT id,at,code,unit,expected_min AS expectedMin,expected_max AS expectedMax,new_min AS min,new_max AS max,status FROM minmax_audit WHERE code=? ORDER BY id DESC LIMIT 20').all(code) as unknown as StockLimitAudit[];},
-  close(){db.close();}
+	  close(){if(!owns)db.close();}
  };
 }
 type Audit=ReturnType<typeof createMinMaxAudit>;
