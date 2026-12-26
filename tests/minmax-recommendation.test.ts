@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import {recommendedFromOpen} from '../src/utils/workflow.ts';
 import {recommendedPurchaseUnit,suggestionForUnit} from '../src/utils/units.ts';
 const p={id:'p',sku:'P',barcode:'001',name:'Barang',unit:'PCS',buyPrice:100,stock:8,minStock:12,maxStock:36,defaultSupplierId:'s',preferredPurchaseUnit:'PACK',purchaseUnits:[{unit:'PACK',factor:12}]};
-test('min/max recommendation is exact, using base units if the purchase pack does not divide the shortage',()=>{
- for(const [stock,open,need,unit,qty] of [[8,0,28,'PCS',28],[12,0,24,'PACK',2],[13,0,23,'PCS',23],[8,4,24,'PACK',2],[8,5,23,'PCS',23],[31,0,5,'PCS',5],[36,0,0,'PACK',0],[40,0,0,'PACK',0],[1,0,11,'PCS',11]]){
+test('min/max recommendation is exact; package unit rounds to full packs above half a pack',()=>{
+ for(const [stock,open,need,unit,qty] of [[8,0,28,'PACK',2],[12,0,24,'PACK',2],[13,0,23,'PACK',2],[8,4,24,'PACK',2],[8,5,23,'PACK',2],[31,0,5,'PCS',5],[36,0,0,'PCS',0],[40,0,0,'PCS',0],[1,0,11,'PACK',1]]){
   const product={...p,stock,...(stock===1?{minStock:2,maxStock:12}:{})};
   assert.equal(recommendedFromOpen(product,open),need);
   assert.equal(recommendedPurchaseUnit(product,need),unit);

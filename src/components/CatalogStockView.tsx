@@ -121,7 +121,7 @@ export function CatalogStockView({ products, suppliers, orders, supplierTerms,on
         </div>
       </div>
 
-      <details className="text-xs text-[#52616E]"><summary className="cursor-pointer">Cara menghitung saran order</summary><p className="mt-1">Stok efektif = stok toko + gudang + sisa PO aktif (termasuk draft). Saran = Max − stok efektif, minimal 0. Tidak perlu menunggu stok mencapai Min. Satuan awal dipilih agar jumlah tepat. Saat memilih kemasan, pecahan lebih dari 0,5 dibulatkan naik; 0,5 atau kurang dibulatkan turun. Catat penerimaan pada sistem retail sebelum memesan ulang.</p></details>
+      <details className="text-xs text-[#52616E]"><summary className="cursor-pointer">Cara menghitung saran order</summary><p className="mt-1">Stok efektif = stok toko + gudang + sisa PO aktif (termasuk draft). Saran = Max − stok efektif, minimal 0. Satuan awal memakai satuan beli valid dari master; bila kemasan belum cukup satu, pakai satuan dasar. Saran order dalam kemasan utuh: sisa sampai setengah isi kemasan tidak menambah; lebih dari setengah isi kemasan menambah 1. Setengah tepat dibulatkan turun. Contoh 1 dus = 12 pcs: 13 → 1 dus (kurang 1), 18 → 2 dus (lebih 6), 24 → 2 dus (pas). Catat penerimaan pada sistem retail sebelum memesan ulang.</p></details>
       {error&&<p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">Koneksi MySQL gagal. {error} Buka kembali halaman katalog atau reload browser untuk mencoba lagi.</p>}
 
       <div className="rounded-lg border border-[#DCE2E7] bg-white">
@@ -192,8 +192,9 @@ export function CatalogStockView({ products, suppliers, orders, supplierTerms,on
                   <td className="px-3 py-2">
                     <input type="number" min={0} step={1} inputMode="numeric" aria-label={'Qty order '+p.name} aria-invalid={bad} value={qty} onChange={e=>{setChosenUnits(prev=>({...prev,[p.id]:selectedUnit(p)}));setQuantities(prev=>({...prev,[p.id]:e.target.value}));}} className={'min-h-10 catalog-qty rounded-md border bg-white px-2 text-right font-medium tabular-nums '+(bad?'border-red-600':'border-[#BCC8D1]')}/>
                     {(reservations.get(p.id)??0)>0&&<span className="mt-0.5 block text-xs text-amber-900">PO aktif: {fmt(reservations.get(p.id)??0)} {p.unit}</span>}
-                    {need>0&&<span className="mt-0.5 block text-xs text-[#216B57]">Saran: {fmt(need)} {p.unit}</span>}
-                    {need>0&&suggestion*factor!==need&&<span className="block text-xs text-[#52616E]">{suggestion===0?'Kurang dari 1 kemasan. Pilih satuan dasar atau isi Qty manual.':suggestion*factor>need?'Melebihi Max: '+fmt(suggestion*factor-need)+' '+p.unit+'.':'Sisa kebutuhan: '+fmt(need-suggestion*factor)+' '+p.unit+'.'}</span>}
+                    {need>0&&<span className="mt-0.5 block text-xs text-[#216B57]">Saran: {fmt(suggestion)} {selectedUnit(p)}{suggestion*factor!==need?' ('+fmt(suggestion*factor)+' '+p.unit+')':''}</span>}
+                    {need>0&&suggestion*factor!==need&&suggestion>0&&<span className="block text-xs text-[#52616E]">{suggestion*factor>need?'lebih '+fmt(suggestion*factor-need)+' '+p.unit:'kurang '+fmt(need-suggestion*factor)+' '+p.unit}</span>}
+                    {need>0&&suggestion===0&&<span className="block text-xs text-[#52616E]">Kurang dari 1 kemasan. Pilih satuan dasar atau isi Qty manual.</span>}
                   </td>
                 </tr>;
               })}

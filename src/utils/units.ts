@@ -16,7 +16,9 @@ export function defaultPurchaseUnit(product:Product):string{
 }
 export function recommendedPurchaseUnit(product:Product,baseQty:number):string{
  const preferred=unitOptions(product).find(u=>u.unit===product.preferredPurchaseUnit);
- return preferred&&baseQty%preferred.factor===0?preferred.unit:product.unit;
+ if(!preferred||baseQty<=0)return product.unit;
+ const whole=Math.floor(baseQty/preferred.factor),remainder=baseQty%preferred.factor;
+ return whole>0||remainder>preferred.factor/2?preferred.unit:product.unit;
 }
 export function changeOrderUnit(product:Product,item:POItem,unit:string):POItem{
  const option=unitOptions(product).find(u=>u.unit===unit);
