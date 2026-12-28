@@ -10,7 +10,14 @@ export function applyCatalogLimits(products:Product[],limits:StockLimits):Produc
  if(limits.min===null||limits.max===null)return products;
  const minStock=Number(limits.min),maxStock=Number(limits.max);
  if(!Number.isFinite(minStock)||!Number.isFinite(maxStock))return products;
- return products.map(p=>p.sku===limits.code&&p.unit===limits.unit?{...p,minStock,maxStock}:p);
+ return products.map(p=>{
+  if(p.sku!==limits.code||p.unit!==limits.unit)return p;
+  const valid=(n:number|undefined)=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0;
+  const retailValid=!p.retail||(valid(p.retail.shop)&&valid(p.retail.warehouse)&&p.stock===p.retail.shop+p.retail.warehouse);
+  const stockValid=valid(p.stock)&&valid(minStock)&&valid(maxStock)&&maxStock>=minStock&&retailValid;
+  const manualOrder=!stockValid||!p.defaultSupplierId||!!p.baseUnitOnly;
+  return {...p,minStock,maxStock,manualOrder};
+ });
 }
 
 export function liveCatalog(rows:RetailRow[],at:string){
