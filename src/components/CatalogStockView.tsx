@@ -10,6 +10,7 @@ import {MinMaxEditor} from './MinMaxEditor';
 import {stockLimitCode,type StockLimits} from '../utils/stockLimitEdit';
 import {jakartaDate,validDate} from '../utils/dates';
 import {supplierTerm,termLabel} from '../utils/supplierTerms';
+import {clearCatalogSelection,readCatalogSelection,saveCatalogSelection} from '../utils/catalogSelection';
 
 interface CatalogStockViewProps {
   products: Product[];
@@ -51,10 +52,17 @@ export function CatalogStockView({ products, suppliers, orders, supplierTerms,on
     if(!validDate(from)||!validDate(to)||from>to||(Date.parse(to)-Date.parse(from))/86400000+1>366){setSalesError('Pilih periode tanggal yang valid (maksimal 366 hari).');return;}
     controller.current?.abort();setSales(null);setSalesError('');setSalesLoading(true);setPeriod({from,to});
   }
-  const [selected, setSelected] = useState<string[]>([]);
-  const [quantities, setQuantities] = useState<Record<string, string>>({});
-  const [chosenSuppliers,setChosenSuppliers]=useState<Record<string,string>>({});
-  const [chosenUnits,setChosenUnits]=useState<Record<string,string>>({});
+  const [initialSelection]=useState(()=>readCatalogSelection());
+  const [selected, setSelected] = useState<string[]>(initialSelection.selected);
+  const [quantities, setQuantities] = useState<Record<string, string>>(initialSelection.quantities);
+  const [chosenSuppliers,setChosenSuppliers]=useState<Record<string,string>>(initialSelection.chosenSuppliers);
+  const [chosenUnits,setChosenUnits]=useState<Record<string,string>>(initialSelection.chosenUnits);
+  const existingIds=useMemo(()=>new Set(products.map(p=>p.id)),[products]);
+  const activeSelected=useMemo(()=>selected.filter(id=>existingIds.has(id)),[selected,existingIds]);
+  useEffect(()=>{
+    if(loading||error)return;
+    saveCatalogSelection({selected:activeSelected,quantities,chosenSuppliers,chosenUnits});
+  },[activeSelected,quantities,chosenSuppliers,chosenUnits,loading,error]);
   const [supplierId, setSupplierId] = useState('');
   const [onlyReorder, setOnlyReorder] = useState(false);
   const [page,setPage]=useState(1);
@@ -72,14 +80,14 @@ export function CatalogStockView({ products, suppliers, orders, supplierTerms,on
     [p.name, p.sku, p.barcode, ...(p.purchaseUnits??[]).map(u=>u.barcode??''), supplierNames.get(p.defaultSupplierId) ?? ''].some(value => value.toLowerCase().includes(q))
   );
   const quantity = (id: string) => quantities[id] ?? String(suggestions.get(id) ?? 0);
-  const chosen = products.filter(p => selected.includes(p.id));
+  const chosen = products.filter(p => activeSelected.includes(p.id));
   const missingSupplier=chosen.some(p=>!supplierNames.has(selectedSupplier(p)));
-  const invalid = missingSupplier||selected.length!==chosen.length || chosen.some(p => p.retail?.active===false || !Number.isSafeInteger(Number(quantity(p.id))) || Number(quantity(p.id)) <= 0);
+  const invalid = missingSupplier||activeSelected.length!==chosen.length || chosen.some(p => p.retail?.active===false || !Number.isSafeInteger(Number(quantity(p.id))) || Number(quantity(p.id)) <= 0);
   const pageCount=Math.max(1,Math.ceil(filtered.length/50));
   const currentPage=Math.min(page,pageCount);
   const pageItems=filtered.slice((currentPage-1)*50,currentPage*50);
   const selectable=pageItems.filter(p=>!p.retail||p.retail.active);
-  const allVisible = selectable.length > 0 && selectable.every(p => selected.includes(p.id));
+  const allVisible = selectable.length > 0 && selectable.every(p => activeSelected.includes(p.id));
   const supplierCount = new Set(chosen.map(selectedSupplier).filter(Boolean)).size;
   const selectedSuppliers=new Set(chosen.map(selectedSupplier).filter(Boolean));
   const selectedSupplierRows=suppliers.filter(s=>selectedSuppliers.has(s.id));
@@ -107,13 +115,17 @@ export function CatalogStockView({ products, suppliers, orders, supplierTerms,on
     setQuantities(prev=>({...prev,[p.id]:String(suggested)}));
   }
 
+  function clearSelection(){
+    clearCatalogSelection();
+    setSelected([]);setQuantities({});setChosenSuppliers({});setChosenUnits({});
+  }
+
   async function createDrafts() {
     if (!ready || !chosen.length || invalid) return;
     if(missingTerms.length){setTermPopup(true);return;}
     setTermPopup(false);
     if (await onBulkDraft(chosen.map(p => ({ productId: p.id, qty: Number(quantity(p.id)), unit:selectedUnit(p),supplierId:selectedSupplier(p) })))) {
-      setSelected([]);
-      setQuantities({});setChosenSuppliers({});setChosenUnits({});
+      clearSelection();
     }
   }
 
@@ -177,7 +189,7 @@ export function CatalogStockView({ products, suppliers, orders, supplierTerms,on
             </thead>
             <tbody className="divide-y divide-[#DCE2E7]">
               {pageItems.map(p=>{
-                const checked = selected.includes(p.id);
+                const checked = activeSelected.includes(p.id);
                 const suggestion = suggestions.get(p.id) ?? 0;
                 const need=needs.get(p.id)??0;
                 const factor=unitOptions(p).find(u=>u.unit===selectedUnit(p))?.factor??1;
@@ -215,7 +227,7 @@ export function CatalogStockView({ products, suppliers, orders, supplierTerms,on
         <div className="catalog-actions sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-2 bg-white p-3">
           {chosen.length>0?<div aria-live="polite" className="min-w-0 flex-1"><p className="text-sm font-semibold">{chosen.length} barang dipilih · {supplierCount} supplier</p><p className="text-xs text-[#52616E]">{missingSupplier?'Pilih supplier untuk barang yang belum memiliki supplier.':invalid?'Qty barang terpilih harus bilangan bulat lebih dari 0.':'Draft PO dipisahkan otomatis per supplier.'}</p>{missingTerms.length>0?<button type="button" disabled={!ready} onClick={()=>setTermPopup(true)} className="mt-1 inline-block text-xs font-medium text-amber-900 underline">Atur termin {missingTerms.length} supplier terlebih dahulu</button>:selectedSupplierRows.length===1?<p className="mt-1 text-xs text-[#52616E]">Termin: {termLabel(supplierTerm(supplierTerms,selectedSupplierRows[0].id))}</p>:selectedSupplierRows.length>1?<details className="mt-1 text-xs text-[#52616E]"><summary className="cursor-pointer">Termin {selectedSupplierRows.length} supplier sudah diatur</summary><div className="max-h-28 overflow-auto">{selectedSupplierRows.map(s=><p key={s.id}>{s.name}: {termLabel(supplierTerm(supplierTerms,s.id))}</p>)}</div></details>:null}{chosen.length>0&&!invalid&&Number.isSafeInteger(estimate)&&<p className="mt-1 text-sm">Estimasi: <strong className="tabular-nums">{formatRupiah(estimate)}</strong></p>}</div>:<span className="text-sm text-[#52616E]">Belum ada barang dipilih</span>}
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={()=>setSelected([])} disabled={!chosen.length} className="min-h-11 px-3 text-sm disabled:opacity-50">Batal pilih</button>
+          <button type="button" onClick={clearSelection} disabled={!chosen.length} className="min-h-11 px-3 text-sm disabled:opacity-50">Batal pilih</button>
           <button type="button" disabled={!ready || !chosen.length || invalid} onClick={createDrafts} className="min-h-11 rounded-md bg-[#216B57] px-4 text-sm font-semibold text-white hover:bg-[#195344] disabled:opacity-50">Buat draft PO ({chosen.length})</button>
         </div>
       </div>
