@@ -78,6 +78,14 @@ export function submitRealization(db:Store,input:unknown,_products:Product[]=[])
  const saved=save({...order,realizations:[...previous,realization]});
  return {revision:saved.revision,realization};
 }
+export function submitWarehouseRealization(db:Store,input:unknown,products:Product[]=[]){
+ const v=record(input);
+ const lines=Array.isArray(v.lines)?v.lines.map(raw=>{
+  const line=record(raw);
+  return {productId:line.productId,goodBase:line.goodBase,damagedBase:line.damagedBase};
+ }):v.lines;
+ return submitRealization(db,{revision:v.revision,poId:v.poId,checkedBy:v.checkedBy,deliveryNoteNo:v.deliveryNoteNo,summaryNote:v.summaryNote,lines},products);
+}
 export function reviewRealization(db:Store,input:unknown,products:Product[]=[]){
  const v=record(input),{order,state,save}=context(db,v);
  const previous=order.realizations??[],last=previous.at(-1);

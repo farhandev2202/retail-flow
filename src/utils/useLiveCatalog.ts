@@ -1,5 +1,7 @@
-import {useEffect,useState} from 'react';
+import {useCallback,useEffect,useState} from 'react';
 import type {Product} from '../types/inventory';
+import {applyCatalogLimits} from './liveCatalog';
+import type {StockLimits} from './stockLimitEdit';
 
 type Catalog={products:Product[];skipped:{code:string;name:string;reason:string}[];at:string;total:number};
 export async function readLiveCatalog(signal?:AbortSignal):Promise<Catalog>{
@@ -23,6 +25,7 @@ export function useLiveCatalog(view:string,visit:number){
   });
   return()=>{stopped=true;controller.abort();};
  },[view,active,visit]);
+ const applyStockLimits=useCallback((limits:StockLimits)=>setResult(prev=>prev?.data?{...prev,data:{...prev.data,products:applyCatalogLimits(prev.data.products,limits)}}:prev),[]);
  const current=result?.view===view&&result.visit===visit?result:null;
- return {products:current?.data?.products??[],data:current?.data??null,error:current?.error??'',loading:active&&!current,ready:!!current?.data&&!current.error};
+ return {products:current?.data?.products??[],data:current?.data??null,error:current?.error??'',loading:active&&!current,ready:!!current?.data&&!current.error,applyStockLimits};
 }

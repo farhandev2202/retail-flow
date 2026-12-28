@@ -57,4 +57,5 @@ export function stockSummary(products:Product[],orders:PurchaseOrder[]){
   }
   return {counts,inventoryValue,estimatedOrder};
 }
-export const needsSupplierAttention=(o:PurchaseOrder)=>o.status==='discrepancy'||o.items.some(i=>(i.damagedQty??0)>0)||(o.replacementReturns?.length??0)>0;
+export const needsSupplierAttention=(o:PurchaseOrder)=>o.status==='discrepancy'||o.items.some(i=>(i.damagedQty??0)>0)||(o.replacementReturns?.length??0)>0||(o.realizations?.at(-1)?.lines.some(l=>l.damagedBase>0||l.goodBase+l.damagedBase!==l.expectedBase)??false);
+export const pendingRealizationCount=(orders:PurchaseOrder[])=>orders.filter(o=>o.realizations?.at(-1)?.status==='pending').length;

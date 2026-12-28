@@ -17,19 +17,6 @@ export function realizationLineAmount(goodBase:number,basePrice:number,priceFact
  if(amount>BigInt(Number.MAX_SAFE_INTEGER))throw Error('Nominal terlalu besar.');
  return Number(amount);
 }
-export function realizationScanMatch(products:Product[],raw:string):{product:Product;factor:number}|undefined{
- const code=raw.trim().toLowerCase();
- if(!code)throw Error('Masukkan barcode atau SKU.');
- const matches=products.flatMap(product=>{
-  const units=[{factor:1,barcode:product.barcode},...(product.purchaseUnits??[]).filter(u=>u.unit!==product.unit)];
-  const exact=units.filter(u=>u.barcode?.toLowerCase()===code);
-  return exact.length?exact.map(u=>({product,factor:u.factor})):product.sku.toLowerCase()===code?[{product,factor:1}]:[];
- });
- if(matches.length>1)throw Error('Barcode ambigu. Pilih barang dan isi Qty secara manual.');
- const match=matches[0];
- if(match&&(!Number.isSafeInteger(match.factor)||match.factor<1))throw Error('Konversi barcode tidak valid.');
- return match;
-}
 export function validateRealizationLines(order:PurchaseOrder,products:Product[],input:unknown){
  if(!isOpenReceipt(order)||!Array.isArray(input)||input.length===0||input.length>10000)throw new Error('Penerimaan tidak valid.');
  const pending=order.items.filter(i=>remainingBaseQuantity(i)>0);

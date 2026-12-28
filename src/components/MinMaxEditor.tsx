@@ -1,9 +1,9 @@
 import {useEffect,useState} from 'react';
-import type {StockResearchRow} from '../utils/minMaxAnalysis';
 import {normalizeStockLimitEdit,type StockLimitEdit,type StockLimits,type StockLimitAudit} from '../utils/stockLimitEdit';
 import {ModalSurface} from './ModalSurface';
 
-type Props={row:StockResearchRow;suggestion:{min:number|null;max:number|null};enabled:boolean;onClose:()=>void;onSaved:(limits:StockLimits)=>void};
+type EditableRow={code:string|null;name:string|null;barcode:string|null;unit:string;min:number|null;max:number|null;supplier:string|null};
+type Props={row:EditableRow;suggestion:{min:number|null;max:number|null};enabled:boolean;onClose:()=>void;onSaved:(limits:StockLimits)=>void};
 const fmt=(v:number|string|null)=>v===null?'-':Number(v).toLocaleString('id-ID',{maximumFractionDigits:2});
 const pair=(min:number|string|null,max:number|string|null)=>fmt(min)+' / '+fmt(max);
 const statusLabel={applied:'Berhasil',pending:'Perlu verifikasi',uncertain:'Belum terverifikasi',conflict:'Konflik'};
@@ -72,7 +72,7 @@ export function MinMaxEditor({row,suggestion,enabled,onClose,onSaved}:Props){
      <dl className="grid gap-2 text-sm"><div className="flex justify-between gap-2"><dt>Min stok</dt><dd className="font-medium tabular-nums">{fmt(review.expectedMin)} → {fmt(review.min)} {row.unit}</dd></div><div className="flex justify-between gap-2"><dt>Max stok</dt><dd className="font-medium tabular-nums">{fmt(review.expectedMax)} → {fmt(review.max)} {row.unit}</dd></div></dl>
      <p className="text-sm">Nilai ini akan langsung tersimpan ke MySQL untuk barang ini. Stok fisik, harga, dan transaksi tidak diubah.</p>
     </section>}
-    {error&&<p role="alert" className="rounded-md border border-[#E7A4A4] bg-[#FFF1F1] p-3 text-sm text-[#9B2C2C]">{error} Tutup popup dan muat ulang riset untuk memeriksa nilai terbaru.</p>}
+    {error&&<p role="alert" className="rounded-md border border-[#E7A4A4] bg-[#FFF1F1] p-3 text-sm text-[#9B2C2C]">{error} Tutup popup dan muat ulang data untuk memeriksa nilai terbaru.</p>}
     <details className="settings-details">
      <summary>Riwayat perubahan{history.length?' ('+history.length+')':''}</summary>
      {historyError?<p className="mt-2 text-sm text-[#52616E]">{historyError}</p>:!history.length?<p className="mt-2 text-sm text-[#52616E]">Belum ada catatan perubahan.</p>:<ul className="mt-2 divide-y divide-[#DCE2E7]">{history.map(h=><li key={h.id} className="py-2 text-sm"><div className="flex flex-wrap justify-between gap-2"><span className="text-xs text-[#52616E]">{time(h.at)} WIB</span><span className={h.status==='applied'?'font-medium text-[#175E47]':'font-medium text-[#7C460C]'}>{statusLabel[h.status]}</span></div><p className="tabular-nums">{pair(h.expectedMin,h.expectedMax)} → {pair(h.min,h.max)} {h.unit}</p></li>)}</ul>}

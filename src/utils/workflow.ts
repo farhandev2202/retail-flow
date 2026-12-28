@@ -15,9 +15,6 @@ export function openOrderIndex(orders:PurchaseOrder[],excludeId?:string,includeD
  return index;
 }
 export const indexedOpenQuantity=(p:Product,index:Map<string,number>)=>index.get(key(p.id,p.unit))??0;
-export function incomingQuantity(product:Product,orders:PurchaseOrder[]):number{
- return indexedOpenQuantity(product,openOrderIndex(orders,undefined,false));
-}
 export function openOrderQuantity(product:Product,orders:PurchaseOrder[],excludeId?:string):number{
  return indexedOpenQuantity(product,openOrderIndex(orders,excludeId));
 }

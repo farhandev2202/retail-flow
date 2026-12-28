@@ -11,14 +11,8 @@ export function unitOptions(product:Product):PurchaseUnit[]{
  for(const key of ambiguous)alternatives.delete(key);
  return [base,...alternatives.values()];
 }
-export function defaultPurchaseUnit(product:Product):string{
+export function recommendedPurchaseUnit(product:Product,_baseQty:number):string{
  return unitOptions(product).find(u=>u.unit===product.preferredPurchaseUnit)?.unit??product.unit;
-}
-export function recommendedPurchaseUnit(product:Product,baseQty:number):string{
- const preferred=unitOptions(product).find(u=>u.unit===product.preferredPurchaseUnit);
- if(!preferred||baseQty<=0)return product.unit;
- const whole=Math.floor(baseQty/preferred.factor),remainder=baseQty%preferred.factor;
- return whole>0||remainder>preferred.factor/2?preferred.unit:product.unit;
 }
 export function changeOrderUnit(product:Product,item:POItem,unit:string):POItem{
  const option=unitOptions(product).find(u=>u.unit===unit);
@@ -61,6 +55,6 @@ export function suggestionForUnit(p:Product,baseQty:number,unit:string):number{
  if(!option||!Number.isSafeInteger(baseQty)||baseQty<=0)return 0;
  const whole=Math.floor(baseQty/option.factor);
  const remainder=baseQty%option.factor;
- const qty=whole+(remainder>option.factor/2?1:0);
+ const qty=Math.max(1,whole+(remainder>option.factor/2?1:0));
  return Number.isSafeInteger(qty*option.factor)?qty:0;
 }

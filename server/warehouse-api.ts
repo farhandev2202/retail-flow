@@ -58,13 +58,20 @@ function correctionLimit(o:PurchaseOrder,i:PurchaseOrder['items'][number]){
  return {minGoodBase,goodBase,lockReason,canCorrect:!lockReason};
 }
 export function projectWarehouseHistory(orders:PurchaseOrder[]):WarehouseHistoryOrder[]{
- return orders.filter(o=>o.receipts?.length||o.receivingLog||o.corrections?.length||o.realizations?.length).map(o=>({
-  id:o.id,poNumber:o.poNumber,supplierName:o.supplierName,status:o.status,totals:orderTotals(o),documentHeader:o.documentHeader,
-  ...(o.realizations?.length?{realizations:o.realizations.map(r=>({id:r.id,status:r.status,invoiceNumber:r.invoiceNumber,invoiceDate:r.invoiceDate,checkedBy:r.checkedBy,deliveryNoteNo:r.deliveryNoteNo,subtotal:r.subtotal,discount:r.discount,tax:r.tax,total:r.total,submittedAt:r.submittedAt,reviewedBy:r.reviewedBy,reviewedAt:r.reviewedAt,reviewReason:r.reviewReason}))}:{}),
-  receipts:(o.receipts?.length?o.receipts:o.receivingLog?[o.receivingLog]:[]).map(r=>({checkedAt:r.checkedAt,checkedBy:r.checkedBy,deliveryNoteNo:r.deliveryNoteNo,summaryNote:r.summaryNote,hasDiscrepancy:r.hasDiscrepancy,items:r.items?.map(i=>({productId:i.productId,goodQty:i.goodQty,damagedQty:i.damagedQty}))})),
-  corrections:(o.corrections??[]).map(c=>({productId:c.productId,previous:c.previous,qty:c.qty,reason:c.reason,at:c.at,checkedBy:c.checkedBy})),
-  items:o.items.map(i=>({productId:i.productId,name:i.name,sku:i.sku,unit:i.unit,baseUnit:itemBaseUnit(i),unitFactor:itemFactor(i),orderedBase:orderBaseQuantity(i),unitPrice:i.unitPrice,lineTotal:i.unitPrice*i.orderedQty,goodValue:receiptReferenceAmount(i,orderBaseQuantity(i,i.receivedGoodQty??0)),damagedBase:orderBaseQuantity(i,i.damagedQty??0),...correctionLimit(o,i)}))
- })).sort((a,b)=>(b.receipts.at(-1)?.checkedAt??'').localeCompare(a.receipts.at(-1)?.checkedAt??''));
+ const lastAt=(o:{receipts?:{checkedAt:string}[];realizations?:{submittedAt:string}[];corrections?:{at:string}[]})=>o.receipts?.at(-1)?.checkedAt??o.realizations?.at(-1)?.submittedAt??o.corrections?.at(-1)?.at??'';
+ return orders.filter(o=>o.receipts?.length||o.receivingLog||o.corrections?.length||o.realizations?.length).map(o=>{
+  const final=o.realizations?.filter(r=>r.status==='approved').at(-1),realized=new Map((final?.lines??[]).map(l=>[l.productId,l]));
+  return {
+   id:o.id,poNumber:o.poNumber,supplierName:o.supplierName,status:o.status,totals:orderTotals(o),documentHeader:o.documentHeader,
+   ...(o.realizations?.length?{realizations:o.realizations.map(r=>({id:r.id,status:r.status,invoiceNumber:r.invoiceNumber,invoiceDate:r.invoiceDate,checkedBy:r.checkedBy,deliveryNoteNo:r.deliveryNoteNo,subtotal:r.subtotal,discount:r.discount,tax:r.tax,total:r.total,submittedAt:r.submittedAt,reviewedBy:r.reviewedBy,reviewedAt:r.reviewedAt,reviewReason:r.reviewReason}))}:{}),
+   receipts:(o.receipts?.length?o.receipts:o.receivingLog?[o.receivingLog]:[]).map(r=>({checkedAt:r.checkedAt,checkedBy:r.checkedBy,deliveryNoteNo:r.deliveryNoteNo,summaryNote:r.summaryNote,hasDiscrepancy:r.hasDiscrepancy,items:r.items?.map(i=>({productId:i.productId,goodQty:i.goodQty,damagedQty:i.damagedQty}))})),
+   corrections:(o.corrections??[]).map(c=>({productId:c.productId,previous:c.previous,qty:c.qty,reason:c.reason,at:c.at,checkedBy:c.checkedBy})),
+   items:o.items.map(i=>{
+    const line=realized.get(i.productId),goodBase=line?line.goodBase:orderBaseQuantity(i,i.receivedGoodQty??0),damagedBase=line?line.damagedBase:orderBaseQuantity(i,i.damagedQty??0);
+    return {productId:i.productId,name:i.name,sku:i.sku,unit:i.unit,baseUnit:itemBaseUnit(i),unitFactor:itemFactor(i),orderedBase:orderBaseQuantity(i),unitPrice:i.unitPrice,lineTotal:i.unitPrice*i.orderedQty,...correctionLimit(o,i),goodBase,damagedBase,goodValue:receiptReferenceAmount(i,goodBase)};
+   })
+  };
+ }).sort((a,b)=>lastAt(b).localeCompare(lastAt(a)));
 }
 export function postWarehouseCorrection(db:Store,input:unknown){
  const v=record(input),revision=qty(v.revision),id=str(v.poId,200,true),productId=str(v.productId,200,true);

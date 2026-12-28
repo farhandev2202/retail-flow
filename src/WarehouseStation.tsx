@@ -29,12 +29,12 @@ export default function WarehouseStation(){
  const leaveIncoming=()=>!incomingActivity.current.busy&&(!incomingActivity.current.active||window.confirm('Buang pemeriksaan yang belum tersimpan?'));
  const brand=(tab==='history'?history?.brand:queue?.brand)??queue?.brand;
  useEffect(()=>{document.title=(brand?.companyName??'Retail Workbench')+' | Gudang';},[brand?.companyName]);
- const request=useCallback(async(path:string,options:RequestInit={})=>{
+ const request=useCallback(async(path:string,options:RequestInit={},markSynced=true)=>{
   const r=await fetch('/api/warehouse/'+path,{...options,cache:'no-store',headers:{'Content-Type':'application/json'}});
   const result=await r.json();
   if(r.status===401)setQueue(null);
   if(!r.ok)throw Object.assign(new Error(result.error??'Permintaan gagal.'),{status:r.status});
-  setLastSyncedAt(Date.now());
+  if(markSynced)setLastSyncedAt(Date.now());
   return result;
  },[]);
  const boot=async()=>{
@@ -58,8 +58,12 @@ export default function WarehouseStation(){
  },[request]);
  const silentRefresh=useCallback(async()=>{
   if(inFlight.current||!queue||!canAutoRefreshQueue({checking,busy:incomingBusy,active:incomingActivity.current.active,realizationBusy:incomingBusy,realizationActive:incomingActivity.current.active}))return;
-  try{const next=await request('queue') as Queue;setQueue(old=>old&&old.revision===next.revision?old:next);}
-  catch{/* keep lastSyncedAt so the stale indicator stays visible */}
+  try{
+   const next=await request('queue',{},false) as Queue;
+   if(next.revision!==queue.revision)setIncomingKey(n=>n+1);
+   else setLastSyncedAt(Date.now());
+   setQueue(old=>old&&old.revision===next.revision?old:next);
+  }catch{/* keep lastSyncedAt so the stale indicator stays visible */}
  },[queue,checking,incomingBusy,request]);
  useEffect(()=>{
   const resume=()=>{setClock(Date.now());if(document.visibilityState==='visible')void silentRefresh();};

@@ -13,5 +13,4 @@ function setSubsystem(file,subsystem){
  if(previous!==subsystem){b.writeUInt16LE(subsystem,offset);writeFileSync(file,b);}
  return previous;
 }
-export function setGuiSubsystem(file){return setSubsystem(file,2);}
 export function setConsoleSubsystem(file){return setSubsystem(file,3);}

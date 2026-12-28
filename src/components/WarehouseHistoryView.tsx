@@ -21,7 +21,7 @@ export function WarehouseHistoryView({orders,busy,error,onCorrect}:{orders:Wareh
  const validRange=!from||!to||from<=to;
  const inPeriod=(at:string)=>{if(!Number.isFinite(Date.parse(at)))return !from&&!to;const day=jakartaDate(0,new Date(at));return (!from||day>=from)&&(!to||day<=to);};
  const needle=query.trim().toLowerCase();
- const visible=validRange?orders.filter(o=>[o.poNumber,o.supplierName,...o.receipts.flatMap(r=>[r.deliveryNoteNo,r.checkedBy]),...o.items.flatMap(i=>[i.name,i.sku])].some(s=>s.toLowerCase().includes(needle))&&(!from&&!to||o.receipts.some(r=>inPeriod(r.checkedAt))||o.corrections.some(c=>inPeriod(c.at))||o.realizations?.some(r=>inPeriod(r.invoiceDate)))):[];
+ const visible=validRange?orders.filter(o=>[o.poNumber,o.supplierName,...o.receipts.flatMap(r=>[r.deliveryNoteNo,r.checkedBy]),...(o.realizations??[]).flatMap(r=>[r.deliveryNoteNo,r.checkedBy]),...o.items.flatMap(i=>[i.name,i.sku])].some(s=>s.toLowerCase().includes(needle))&&(!from&&!to||o.receipts.some(r=>inPeriod(r.checkedAt))||o.corrections.some(c=>inPeriod(c.at))||o.realizations?.some(r=>inPeriod(r.submittedAt)))):[];
  const begin=(item:Item)=>{setEdit(item);setGood(String(item.goodBase));setReason('');};
  const submit=async(e:React.FormEvent)=>{e.preventDefault();if(!o||!current||busy||!current.canCorrect)return;const n=Number(good);if(!good.trim()||!Number.isSafeInteger(n)||n<current.minGoodBase||n>=current.goodBase||!actor.trim()||!reason.trim())return;if(await onCorrect({poId:o.id,productId:current.productId,goodBase:n,checkedBy:actor,reason}))setEdit(null);};
  return <section className="space-y-4">

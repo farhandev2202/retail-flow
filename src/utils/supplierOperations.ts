@@ -14,16 +14,18 @@ export function invoiceAvailable(po:PurchaseOrder,id:string){
  const item=po.items.find(i=>i.productId===id);if(!item)return 0;
  return baseToOrderQuantity(item,Math.max(0,orderBaseQuantity(item,item.receivedGoodQty??0)-orderBaseQuantity(item,billedQuantity(po,id))));
 }
+export function expectedInvoiceAmount(po:PurchaseOrder,priorGross:number,gross:number){
+ const totals=orderTotals(po),net=(v:number)=>totals.subtotal?Math.round(v/totals.subtotal*totals.total):0;
+ return net(priorGross+gross)-net(priorGross);
+}
 export function createInvoice(orders:PurchaseOrder[],po:PurchaseOrder,input:{number:string;date:string;termDays:number;amount:number;lines:InvoiceLine[]},id:string):SupplierInvoice{
  if(po.status==='draft'||po.status==='cancelled'||!input.number.trim()||input.number.length>100||!validDate(input.date)||!Number.isSafeInteger(input.termDays)||input.termDays<0||input.termDays>365||!positive(input.amount)||!input.lines.length||new Set(input.lines.map(l=>l.productId)).size!==input.lines.length)throw new Error('Data faktur tidak valid.');
  if(po.paymentTermDays!==undefined&&input.termDays!==po.paymentTermDays)throw new Error('Termin faktur harus mengikuti snapshot PO.');
  if(orders.some(o=>o.supplierId===po.supplierId&&((o.invoices??[]).some(i=>same(i.number,input.number))||(o.realizations??[]).some(r=>r.status!=='returned'&&same(r.invoiceNumber,input.number)))))throw new Error('Nomor faktur sudah digunakan supplier ini.');
  let gross=0;
  for(const l of input.lines){const item=po.items.find(i=>i.productId===l.productId);if(!item||orderBaseQuantity(item,l.qty)<=0||orderBaseQuantity(item,l.qty)>orderBaseQuantity(item,invoiceAvailable(po,l.productId)))throw new Error('Qty faktur melebihi barang baik yang belum ditagih.');gross+=l.qty*item.unitPrice;}
- const totals=orderTotals(po);
  const prior=(po.invoices??[]).reduce((s,i)=>s+i.lines.reduce((n,l)=>n+l.qty*(po.items.find(x=>x.productId===l.productId)?.unitPrice??0),0),0);
- const net=(v:number)=>totals.subtotal?Math.round(v/totals.subtotal*totals.total):0;
- const expectedAmount=net(prior+gross)-net(prior);
+ const expectedAmount=expectedInvoiceAmount(po,prior,gross);
  const due=new Date(input.date+'T00:00:00Z');due.setUTCDate(due.getUTCDate()+input.termDays);
  return {id,number:input.number.trim(),date:input.date,dueDate:due.toISOString().slice(0,10),termDays:input.termDays,amount:input.amount,expectedAmount,lines:input.lines.map(l=>({...l})),payments:[]};
 }

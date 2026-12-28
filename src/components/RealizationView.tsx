@@ -95,12 +95,13 @@ export function WarehouseIncoming({request,onActivityChange,onChanged,defaultChe
  const scanAdd=()=>{
   if(!order||!scan.trim())return;
   try{
-   const match=scanUnit(order.items,scan,selectedUnits);
+   const effective=Object.fromEntries(order.items.map(i=>[i.productId,selectedUnits[i.productId]??i.unit]));
+   const match=scanUnit(order.items,scan,effective);
    const current=entries.find(e=>e.productId===match.productId);
    if(!current)throw Error('Barang tidak ditemukan pada PO ini.');
    const next=match.factor+current.goodBase;
    update(match.productId,{goodBase:next});
-   setScanMessage({ok:true,text:current.name+' +'+(match.factor===1?'1':match.factor)+' '+match.unit+' · '+next+' / '+current.expected+' '+current.unit});
+   setScanMessage({ok:true,text:current.name+' +1 '+match.unit+(match.factor>1?' ('+match.factor+' '+current.unit+')':'')+' · '+next+' / '+current.expected+' '+current.unit});
    setScan('');setError('');
   }catch(e){setScanMessage({ok:false,text:e instanceof Error?e.message:'Barcode tidak dikenali pada PO ini.'});}
   scanField.current?.focus();
@@ -129,9 +130,11 @@ export function WarehouseIncoming({request,onActivityChange,onChanged,defaultChe
    const focusEntry=entries.find(l=>l.productId===highlightedId)??entries[0];
    const focusItem=order.items.find(i=>i.productId===focusEntry?.productId);
    const focusGood=focusEntry?.goodBase??0,focusDamage=focusEntry?.damagedBase??0,focusRemaining=(focusEntry?.expected??0)-focusGood-focusDamage;
-   const focusTone=scanMessage&&!scanMessage.ok?'error':focusDamage>0?'damage':focusEntry&&focusRemaining===0&&focusGood>0?'complete':'ready';
-   const focusState=scanMessage&&!scanMessage.ok?'SCAN DITOLAK':focusDamage>0?'ADA BARANG RUSAK':focusEntry&&focusRemaining===0&&focusGood>0?'JUMLAH SESUAI':scanMessage?.ok?'SCAN BERHASIL':'SIAP SCAN';
-   return <form inert={busy} className={'space-y-3 rounded-md border bg-white p-3 '+(full?'warehouse-station-full':'')} onSubmit={e=>{e.preventDefault();void submit();}}>
+   const focusTone=scanMessage&&!scanMessage.ok?'error':focusDamage>0?'damage':focusRemaining<0?'over':focusEntry&&focusRemaining===0&&focusGood>0?'complete':'ready';
+   const focusState=scanMessage&&!scanMessage.ok?'SCAN DITOLAK':focusDamage>0?'ADA BARANG RUSAK':focusRemaining<0?'JUMLAH LEBIH':focusEntry&&focusRemaining===0&&focusGood>0?'JUMLAH SESUAI':scanMessage?.ok?'SCAN BERHASIL':'SIAP SCAN';
+   return <form inert={busy} className={'rounded-md border bg-white p-3 '+(full?'warehouse-station-full':'')} onSubmit={e=>{e.preventDefault();void submit();}}>
+    <div className={full?'warehouse-full-layout':'space-y-3'}>
+     <div className="warehouse-main space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">{order.poNumber} - {order.supplierName}</h2><button type="button" className={button} onClick={()=>{if(window.confirm('Buang pemeriksaan yang belum tersimpan?'))setOrder(undefined);}} disabled={busy}>Kembali</button></div>
     {last?.status==='returned'&&last.reviewReason&&<p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">Catatan Admin: {last.reviewReason}</p>}
     <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4"><label className="text-sm">Petugas gudang<input aria-label="Petugas gudang" className={field} required value={meta.checkedBy} onChange={e=>setMeta(m=>({...m,checkedBy:e.target.value}))}/></label><label className="text-sm">Surat jalan<input aria-label="Surat jalan" className={field} required value={meta.deliveryNoteNo} onChange={e=>setMeta(m=>({...m,deliveryNoteNo:e.target.value}))}/></label><label className="text-sm sm:col-span-2">Catatan (opsional)<input aria-label="Catatan pemeriksaan" className={field} value={meta.summaryNote} onChange={e=>setMeta(m=>({...m,summaryNote:e.target.value}))}/></label></div>
@@ -150,18 +153,21 @@ export function WarehouseIncoming({request,onActivityChange,onChanged,defaultChe
       <div className="warehouse-metric-left"><span>{focusRemaining<0?'Lebih':'Kurang'} ({focusEntry.unit})</span><strong>{Math.abs(focusRemaining)}</strong></div>
      </div>}
      {scanMessage&&<p role={scanMessage.ok?'status':'alert'} className={'mt-3 text-base font-semibold '+(scanMessage.ok?'':'warehouse-focus-state')}>{scanMessage.text}</p>}
-     {full&&<button type="button" className="mt-3 min-h-11 rounded-md border border-current px-3 text-sm" onClick={()=>{document.getElementById('warehouse-inspection-table')?.scrollIntoView({block:'start'});}}>Daftar barang / input manual</button>}
     </div>
-    <div id="warehouse-inspection-table" className="flex flex-wrap items-center justify-between gap-2 px-1 py-1"><h2 className="text-sm font-semibold">Daftar pemeriksaan ({entries.length} jenis)</h2>{full?<button type="button" onClick={()=>{scanField.current?.focus();scanField.current?.scrollIntoView({block:'center'});}} className="min-h-10 rounded-md border px-3 text-sm">Kembali ke scan</button>:<p className="text-xs text-[#52616E]">Qty baik dan rusak mengikuti satuan cek yang dipilih.</p>}</div>
+      </div>
+      <div className="warehouse-side space-y-3">
+    <div id="warehouse-inspection-table" className="flex flex-wrap items-center justify-between gap-2 px-1 py-1"><h2 className="text-sm font-semibold">Daftar pemeriksaan ({entries.length} jenis)</h2><p className="text-xs text-[#52616E]">Qty baik dan rusak mengikuti satuan cek yang dipilih.</p></div>
     <div className="warehouse-table-scroll table-scroll relative border-t border-[#DCE2E7]" role="region" aria-label="Tabel pemeriksaan barang" tabIndex={0}><table className="warehouse-table w-full border-collapse text-left text-sm"><thead className="bg-[#F4F6F8] text-xs text-[#52616E]"><tr>{['Barang / Barcode','Pesan','Satuan cek','Baik','Rusak','Status',''].map(t=><th scope="col" className="p-2" key={t}>{t}</th>)}</tr></thead><tbody className="divide-y divide-[#DCE2E7]">{entries.map(l=>{
      const item=order.items.find(i=>i.productId===l.productId),options=item?receivingUnits(item):[{unit:l.unit,factor:1}];
      const preferred=options.find(u=>u.unit===(selectedUnits[l.productId]??item?.unit));
      const chosen=preferred&&l.goodBase%preferred.factor===0&&l.damagedBase%preferred.factor===0?preferred:options.find(u=>u.factor===1)??options[0];
-     const factor=chosen.factor,actual=l.goodBase+l.damagedBase,diff=actual-l.expected;
+     const factor=chosen.factor,actual=l.goodBase+l.damagedBase,diff=actual-l.expected,complete=diff===0&&l.damagedBase===0,over=diff>0;
      const setUnitQty=(key:'goodBase'|'damagedBase',raw:string)=>{const value=Math.max(0,Math.trunc(Number(raw)||0))*factor;update(l.productId,{[key]:value});};
-     return <tr key={l.productId} id={'qc-item-'+l.productId} className={highlightedId===l.productId?'warehouse-highlight':''}><th scope="row" className="p-2 font-medium">{l.name}<span className="block text-xs font-normal text-[#52616E]">{l.sku} · {item?(receivingBarcode(item)??'Barcode belum tersedia'):'-'}</span>{options.some(u=>u.factor>1&&u.barcode)&&<details className="mt-1 text-xs font-normal text-[#52616E]"><summary className="cursor-pointer">Barcode kemasan</summary>{options.filter(u=>u.factor>1&&u.barcode).map(u=><p key={u.unit}>{u.unit}: {u.barcode}</p>)}</details>}</th><td className="p-2 tabular-nums">{l.expected} {l.unit}</td><td className="p-2"><select aria-label={'Satuan pengecekan '+l.name} value={chosen.unit} onChange={e=>setSelectedUnits(prev=>({...prev,[l.productId]:e.target.value}))} className={field}>{options.map(u=><option key={u.unit} value={u.unit} disabled={l.goodBase%u.factor!==0||l.damagedBase%u.factor!==0}>{u.unit}{u.factor>1?' × '+u.factor:''}</option>)}</select></td><td className="p-2"><input aria-label={'Qty baik '+l.name} className={field+' min-w-24 text-right tabular-nums'} type="number" min="0" step="1" required value={l.goodBase/factor} onChange={e=>setUnitQty('goodBase',e.target.value)}/></td><td className="p-2"><input aria-label={'Qty rusak '+l.name} className={field+' min-w-24 text-right tabular-nums text-[#9B2C2C]'} type="number" min="0" step="1" value={l.damagedBase/factor} onChange={e=>setUnitQty('damagedBase',e.target.value)}/></td><td className="p-2 text-xs">{diff===0&&l.damagedBase===0?'Sesuai':diff<0?'Kurang '+Math.abs(diff)+' '+l.unit:diff>0?'Lebih '+diff+' '+l.unit:'Rusak '+l.damagedBase+' '+l.unit}</td><td className="p-2"><button type="button" className={button} onClick={()=>update(l.productId,{goodBase:0,damagedBase:0})}>Tidak Datang</button></td></tr>;
+     return <tr key={l.productId} id={'qc-item-'+l.productId} className={[complete?'warehouse-row-complete':over?'warehouse-row-over':'',highlightedId===l.productId?'warehouse-highlight':''].filter(Boolean).join(' ')}><th scope="row" className="p-2 font-medium">{l.name}<span className="block text-xs font-normal text-[#52616E]">{l.sku} · {item?(receivingBarcode(item)??'Barcode belum tersedia'):'-'}</span>{options.some(u=>u.factor>1&&u.barcode)&&<details className="mt-1 text-xs font-normal text-[#52616E]"><summary className="cursor-pointer">Barcode kemasan</summary>{options.filter(u=>u.factor>1&&u.barcode).map(u=><p key={u.unit}>{u.unit}: {u.barcode}</p>)}</details>}</th><td className="p-2 tabular-nums">{item&&item.unit!==l.unit?<><strong>{item.orderedQty} {item.unit}</strong><span className="block text-xs text-[#52616E]">{l.expected} {l.unit}</span></>:<>{l.expected} {l.unit}</>}</td><td className="p-2"><select aria-label={'Satuan pengecekan '+l.name} value={chosen.unit} onChange={e=>setSelectedUnits(prev=>({...prev,[l.productId]:e.target.value}))} className={field}>{options.map(u=><option key={u.unit} value={u.unit} disabled={l.goodBase%u.factor!==0||l.damagedBase%u.factor!==0}>{u.unit}{u.factor>1?' × '+u.factor:''}</option>)}</select></td><td className="p-2"><input aria-label={'Qty baik '+l.name} className={field+' min-w-24 text-right tabular-nums'} type="number" min="0" step="1" required value={l.goodBase/factor} onChange={e=>setUnitQty('goodBase',e.target.value)}/></td><td className="p-2"><input aria-label={'Qty rusak '+l.name} className={field+' min-w-24 text-right tabular-nums text-[#9B2C2C]'} type="number" min="0" step="1" value={l.damagedBase/factor} onChange={e=>setUnitQty('damagedBase',e.target.value)}/></td><td className="p-2 text-xs">{complete?'Sesuai':diff<0?'Kurang '+Math.abs(diff)+' '+l.unit:diff>0?'Lebih '+diff+' '+l.unit:'Rusak '+l.damagedBase+' '+l.unit}</td><td className="p-2"><div className="flex flex-nowrap gap-2"><button type="button" className={button+' shrink-0 whitespace-nowrap border-[#216B57]/40 bg-[#E3EFEA] text-[#175E47]'} onClick={()=>update(l.productId,{goodBase:Math.max(0,l.expected-l.damagedBase)})}>Lengkap</button><button type="button" className={button+' shrink-0 whitespace-nowrap'} onClick={()=>update(l.productId,{goodBase:0,damagedBase:0})}>Tidak Datang</button></div></td></tr>;
     })}</tbody></table></div>
-    <div className="flex flex-wrap items-center justify-end gap-2"><button type="submit" className={primary} disabled={busy||!meta.checkedBy.trim()||!meta.deliveryNoteNo.trim()}>Simpan Hasil Cek</button></div>
+    <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[#DCE2E7] pt-2"><button type="submit" className={primary} disabled={busy||!meta.checkedBy.trim()||!meta.deliveryNoteNo.trim()}>Simpan Hasil Cek</button></div>
+      </div>
+     </div>
    </form>;
   })()}
   {order&&mode==='confirm'&&last&&<section className="space-y-3 rounded-md border bg-white p-3">
@@ -194,9 +200,11 @@ function AdminReviewCard({order,r,products,reviewedBy,reason,busy,enabled,onRevi
  const submit=(decision:'approved'|'adjusted'|'returned')=>{
   if(decision==='returned'){void onReview(order,'returned');return;}
   if(!totalValid){setError('Periksa qty, harga, diskon, atau pajak.');return;}
-  if(total>0&&(!invoiceNumber.trim()||!invoiceDate)){setError('Isi nomor dan tanggal faktur.');return;}
+  const hasInvoice=!!invoiceNumber.trim();
+  if((total>0||hasInvoice)&&(!hasInvoice||!invoiceDate)){setError('Isi nomor dan tanggal faktur.');return;}
+  const invoice=total>0||hasInvoice?{invoiceNumber:invoiceNumber.trim(),invoiceDate}:{invoiceNumber:'',invoiceDate:''};
   const finalLines=lines.map(l=>({productId:l.productId,goodBase:l.goodBase,damagedBase:l.damagedBase,basePrice:l.basePrice,...(l.priceFactor!==undefined?{priceFactor:l.priceFactor}:{}),reason:l.reason.trim()||'Keputusan Admin'}));
-  void onReview(order,decision,{lines:finalLines,invoiceNumber:invoiceNumber.trim(),invoiceDate,discount,tax});
+  void onReview(order,decision,{lines:finalLines,...invoice,discount,tax});
  };
  return <section className="space-y-4 rounded-lg border border-[#DCE2E7] bg-white p-4 shadow-sm">
   <div>

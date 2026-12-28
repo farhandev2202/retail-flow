@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyReceipt, canCancelOrder, correctReceiptQuantity, stockSummary, needsSupplierAttention } from '../src/utils/operations.ts';
+import { applyReceipt, canCancelOrder, correctReceiptQuantity, stockSummary, needsSupplierAttention, pendingRealizationCount } from '../src/utils/operations.ts';
 import { calcPOTotals } from '../src/utils/format.ts';
 const p={id:'p',sku:'P',barcode:'001',name:'Barang',category:'Snack',unit:'pcs',buyPrice:100,stock:3,minStock:5,maxStock:20,defaultSupplierId:'s'};
 const line={productId:'p',sku:'P',barcode:'001',name:'Barang',unit:'pcs',unitPrice:100,orderedQty:10};
@@ -44,4 +44,12 @@ test('dashboard attention flag covers damaged qty and returns, not only discrepa
  assert.equal(needsSupplierAttention({...order,status:'discrepancy'}),true);
  assert.equal(needsSupplierAttention({...order,status:'partial',items:[{...line,damagedQty:12}]}),true);
  assert.equal(needsSupplierAttention({...order,replacementReturns:[{id:'r',productId:'p',qty:1,reason:'x',reference:'R1',status:'requested',createdAt:'2026-12-14'}]}),true);
+ assert.equal(needsSupplierAttention({...order,status:'completed',realizations:[{lines:[{goodBase:4,damagedBase:1,expectedBase:5}]}]}),true);
+ assert.equal(needsSupplierAttention({...order,status:'completed',realizations:[{lines:[{goodBase:5,damagedBase:0,expectedBase:5}]}]}),false);
+});
+test('pending realization count only counts orders waiting for admin decision',()=>{
+ assert.equal(pendingRealizationCount([order]),0);
+ assert.equal(pendingRealizationCount([{...order,realizations:[{status:'returned'},{status:'pending'}]}]),1);
+ assert.equal(pendingRealizationCount([{...order,realizations:[{status:'waiting_warehouse'}]},{...order,id:'b',realizations:[{status:'approved'}]}]),0);
+ assert.equal(pendingRealizationCount([{...order,realizations:[{status:'pending'}]},{...order,id:'b',realizations:[{status:'pending'}]}]),2);
 });

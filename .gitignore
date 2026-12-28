@@ -25,6 +25,8 @@ dist-ssr
 *.sw?
 
 .local-data/
+/config.json
+/data/
 
 
 # Runtime data, credentials and installation-specific files

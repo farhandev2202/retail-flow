@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {liveCatalog,transactionsOnly} from '../src/utils/liveCatalog.ts';
+import {applyCatalogLimits,liveCatalog,transactionsOnly} from '../src/utils/liveCatalog.ts';
 const row={code:'001',barcode:'001',name:'Kopi',supplierCode:'S',supplier:'Supplier',unit:'pcs',units:{pcs:1,box:12},buyUnit:'box',shop:5,warehouse:10,stock:15,min:5,max:30,price:100};
 test('live reads reflect current MySQL master, never previous local snapshot',()=>{
  const a=liveCatalog([row],'2026-12-14T09:00:00Z');
@@ -12,6 +12,13 @@ test('live reads reflect current MySQL master, never previous local snapshot',()
  assert.equal(b.products[0].retail.movements.length,0);
  const c=liveCatalog([{...row,stock:15.5,shop:5.5}],'2026-12-14T09:02:00Z');
  assert.equal(c.products.length,1);assert.equal(c.skipped.length,0);assert.equal(c.products[0].manualOrder,true);assert.equal(c.products[0].stock,15.5);
+});
+test('saved catalog limits update matching SKU and unit only',()=>{
+ const products=liveCatalog([row],'2026-12-14T09:00:00Z').products;
+ const next=applyCatalogLimits(products,{code:'001',unit:'pcs',expectedMin:'5',expectedMax:'30',min:'12.25',max:'60'});
+ assert.equal(next[0].minStock,12.25);assert.equal(next[0].maxStock,60);
+ assert.equal(applyCatalogLimits(products,{code:'001',unit:'box',expectedMin:'5',expectedMax:'30',min:'1',max:'2'})[0].minStock,5);
+ assert.equal(applyCatalogLimits(products,{code:'001',unit:'pcs',expectedMin:null,expectedMax:null,min:null,max:null})[0].maxStock,30);
 });
 test('transaction persistence strips catalog but keeps PO snapshots and receipt history',()=>{
  const p=liveCatalog([row],'2026-12-14T09:00:00Z').products;

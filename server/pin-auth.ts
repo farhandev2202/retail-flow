@@ -51,12 +51,22 @@ export function createPinAuth(options: { pin: string; cookieName: string }): Pin
   const expected = createHash('sha256').update(options.pin).digest();
   const sessions = new Map<string, number>();
   const failures = new Map<string, { count: number; first: number; blockedUntil: number }>();
-  const ipOf = (req: IncomingMessage) => (req.socket.remoteAddress ?? '').replace(/^::ffff:/, '') || 'unknown';
+  const normalizeIp = (value: string) => value.trim().replace(/^::ffff:/, '');
+  // shortcut: trust X-Forwarded-For only from a local reverse proxy; add trusted-proxy config if the proxy moves to another host.
+  const ipOf = (req: IncomingMessage) => {
+    const remote = normalizeIp(String(req.socket.remoteAddress ?? ''));
+    if (remote === '127.0.0.1' || remote === '::1') {
+      const forwarded = String(req.headers['x-forwarded-for'] ?? '').split(',').map((part) => normalizeIp(part)).filter(Boolean).at(-1);
+      if (forwarded) return forwarded;
+    }
+    return remote || 'unknown';
+  };
   const locked = { ok: false as const, status: 429, error: 'Terlalu banyak percobaan PIN. Coba lagi beberapa menit.' };
   return {
     attempt(req, candidate) {
       const ip = ipOf(req);
       const now = Date.now();
+      if (failures.size > 1000) for (const [key, record] of failures) if (record.blockedUntil <= now && now - record.first > WINDOW_MS) failures.delete(key);
       let record = failures.get(ip);
       if (record && record.blockedUntil > now) return locked;
       if (record && now - record.first > WINDOW_MS) {

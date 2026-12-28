@@ -1,5 +1,5 @@
 import type { POItem, PurchaseUnit, Product } from '../types/inventory.ts';
-import { itemBaseUnit,itemFactor,orderBaseQuantity,baseToOrderQuantity,unitOptions,remainingBaseQuantity } from './units.ts';
+import { itemBaseUnit,itemFactor,orderBaseQuantity,baseToOrderQuantity,unitOptions } from './units.ts';
 
 export function receivingUnits(i:POItem):PurchaseUnit[]{
  const base=itemBaseUnit(i),factor=itemFactor(i);
@@ -14,13 +14,14 @@ export function scanUnit(items:POItem[],raw:string,selected:Record<string,string
  if(!code)throw new Error('Masukkan barcode atau SKU.');
  const matches=items.flatMap(i=>{
   const units=receivingUnits(i);
+  const matchesItem=i.sku.toLowerCase()===code||i.barcode.toLowerCase()===code||units.some(u=>u.barcode?.toLowerCase()===code);
+  if(!matchesItem)return [];
+  const selectedUnit=selected[i.productId]?units.find(u=>u.unit===selected[i.productId]):undefined;
+  if(selectedUnit)return [{productId:i.productId,...selectedUnit}];
   const exact=units.filter(u=>u.barcode?.toLowerCase()===code);
   if(exact.length)return exact.map(u=>({productId:i.productId,...u}));
-  if(i.sku.toLowerCase()===code||i.barcode.toLowerCase()===code){
-   const u=units.find(u=>u.unit===(selected[i.productId]??i.unit))??units[0];
-   return u?[{productId:i.productId,...u}]:[];
-  }
-  return [];
+  const u=units.find(u=>u.unit===i.unit)??units[0];
+  return u?[{productId:i.productId,...u}]:[];
  });
  if(matches.length!==1)throw new Error('Barcode/SKU tidak ditemukan atau ambigu dalam PO.');
  return matches[0];
@@ -41,8 +42,3 @@ export function withLiveReceivingBarcode(i:POItem,p?:Product):POItem{
  return {...i,receivingUnits:receivingUnits(i).map(u=>u.factor===1&&u.unit===p.unit?{...u,barcode:p.barcode}:u)};
 }
 
-export function incrementScanCheck<T extends {goodQty:number;damagedQty:number;touched:boolean}>(item:POItem,check:T,factor:number):T{
- const remaining=remainingBaseQuantity(item);
- if(!Number.isSafeInteger(factor)||factor<=0||!Number.isSafeInteger(check.goodQty)||!Number.isSafeInteger(check.damagedQty)||check.goodQty<0||check.damagedQty<0||check.goodQty+check.damagedQty+factor>remaining)throw new Error('Jumlah scan melebihi sisa PO.');
- return {...check,goodQty:check.goodQty+factor,touched:true};
-}

@@ -92,7 +92,7 @@ function config(){
 async function select(c:NonNullable<ReturnType<typeof config>>,query:string,fields:string[],charset:'utf8'|'latin1'='utf8'):Promise<Row[]>{
  if(!/^SELECT\s/i.test(query)||query.includes(';'))throw new Error('Adapter hanya menerima SELECT internal.');
  return new Promise<Row[]>((ok,fail)=>{
-  const args=['--no-defaults','--no-login-paths','--protocol=TCP','--host='+c.host,'--port='+c.port,'--user='+c.user,'--database='+c.database,'--connect-timeout=5','--batch','--skip-column-names','--binary-mode','--skip-reconnect','--default-character-set='+charset];
+  const args=['--no-defaults','--protocol=TCP','--host='+c.host,'--port='+c.port,'--user='+c.user,'--database='+c.database,'--connect-timeout=5','--batch','--skip-column-names','--binary-mode','--skip-reconnect','--default-character-set='+charset];
   const child=execFile(c.cli,args,{env:{...process.env,MYSQL_PWD:c.password},timeout:45000,maxBuffer:32*1024*1024,windowsHide:true},(error,stdout,stderr)=>{
    if(error){
     if(charset==='utf8'&&/ERROR 1271|Illegal mix of collations/i.test(String(stderr??''))){

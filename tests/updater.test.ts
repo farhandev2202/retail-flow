@@ -60,6 +60,24 @@ test('update manager downloads, verifies, retains state and spawns updater',asyn
  }finally{server.close();rmSync(dir,{recursive:true,force:true});}
 });
 
+test('update manager rejects releases that require a newer current version',async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'updater-min-'));
+ const payload=Buffer.from('retail-server-min-version');
+ const sha=createHash('sha256').update(payload).digest('hex');
+ const routes:Record<string,Buffer|string>={};
+ const {server,base}=await serve(routes);
+ const manifest={version:'2.0.0',url:base+'/RetailServer-2.0.0.exe',sha256:sha,size:payload.length,minVersion:'1.2.0'};
+ routes['/latest.json']=JSON.stringify(manifest);routes['/RetailServer-2.0.0.exe']=payload;
+ try{
+  const manager=createUpdateManager({dataDir:dir,baseDir:dir,feedUrl:base+'/latest.json',enabled:true,currentVersion:'1.0.6'});
+  const checked=await manager.check();
+  assert.equal(checked.status,'error');
+  assert.match(checked.error??'',/minimal versi 1\.2\.0/);
+  const eligible=createUpdateManager({dataDir:dir,baseDir:dir,feedUrl:base+'/latest.json',enabled:true,currentVersion:'1.2.0'});
+  assert.equal((await eligible.check()).status,'available');
+ }finally{server.close();rmSync(dir,{recursive:true,force:true});}
+});
+
 test('update manager rejects checksum mismatch and does not leave partial file',async()=>{
  const dir=mkdtempSync(join(tmpdir(),'updater-bad-'));
  const payload=Buffer.from('corrupted-payload');

@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mapRetailMaster} from '../src/utils/retailSync.ts';
-import {createInvoice,recordPayment,createReturn,dispatchReturn,receiveReplacement} from '../src/utils/supplierOperations.ts';
+import {createInvoice,expectedInvoiceAmount,recordPayment,createReturn,dispatchReturn,receiveReplacement} from '../src/utils/supplierOperations.ts';
 const row={code:'001',barcode:'001',name:'Kopi',supplierCode:'S',supplier:'Supplier',unit:'pcs',units:{pcs:1,box:12},buyUnit:'box',shop:5,warehouse:10,stock:15,min:5,max:30,price:100.25};
 const line={productId:'retail:001',sku:'001',barcode:'001',name:'Kopi',unit:'pcs',unitPrice:100,orderedQty:10,receivedGoodQty:6,damagedQty:4};
 const po={id:'po',poNumber:'PO-1',supplierId:'retail:S',supplierName:'Supplier',status:'discrepancy',createdAt:'2026-12-14',expectedDate:'2026-12-15',includeTax:false,notes:'',items:[line]};
@@ -15,6 +15,7 @@ test('live master retains fractional stock for manual ordering and never adds re
 test('invoice matches received good qty, prevents duplicate/overbilling/overpayment',()=>{
  const input={number:'INV-1',date:'2026-12-14',termDays:14,amount:600,lines:[{productId:line.productId,qty:6}]};
  const invoice=createInvoice([po],po,input,'inv1');
+ assert.equal(expectedInvoiceAmount(po,0,600),invoice.expectedAmount);
  assert.equal(invoice.expectedAmount,600);assert.equal(invoice.dueDate,'2026-12-28');
  const updated={...po,invoices:[invoice]};
  assert.throws(()=>createInvoice([updated],updated,{...input,number:'INV-2'},'inv2'));

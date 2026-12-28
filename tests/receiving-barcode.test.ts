@@ -8,8 +8,10 @@ test('new package orders retain genuine barcode, never substitute SKU',()=>{
  const item=makeOrderItem(product,1,'DUS');
  assert.equal(item.barcode,product.barcode);
  assert.equal(receivingBarcode(item),product.barcode);
- assert.equal(scanUnit([item],product.barcode,{[product.id]:'DUS'}).factor,1);
+ assert.equal(scanUnit([item],product.barcode,{[product.id]:'DUS'}).factor,12);
+ assert.equal(scanUnit([item],product.barcode,{}).factor,1);
  assert.equal(scanUnit([item],product.sku,{[product.id]:'DUS'}).factor,12);
+ assert.equal(scanUnit([item],product.sku,{[product.id]:'PCS'}).factor,1);
 });
 test('legacy SKU placeholder resolves from matching MySQL master without changing PO',()=>{
  assert.equal(receivingBarcode(legacy),null);

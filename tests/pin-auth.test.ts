@@ -60,3 +60,14 @@ test('PIN auth locks out an IP after five failed attempts', () => {
   assert.equal(auth.attempt(fakeReq('192.168.0.11'), '123456').ok, true);
   assert.throws(() => createPinAuth({ pin: '12ab', cookieName: 'rf_test' }));
 });
+
+test('PIN auth uses forwarded client IP only from a local proxy', () => {
+  const auth = createPinAuth({ pin: '123456', cookieName: 'rf_test' });
+  const proxied = (forwarded: string) => ({ socket: { remoteAddress: '127.0.0.1' }, headers: { 'x-forwarded-for': forwarded } }) as unknown as IncomingMessage;
+  for (let i = 0; i < 4; i++) assert.equal(auth.attempt(proxied('spoofed, 10.0.0.1'), 'bad').status, 401);
+  assert.equal(auth.attempt(proxied('10.0.0.1'), 'bad').status, 429);
+  assert.equal(auth.attempt(proxied('10.0.0.1'), '123456').status, 429);
+  assert.equal(auth.attempt(proxied('10.0.0.2'), '123456').ok, true);
+  const direct = { socket: { remoteAddress: '192.168.0.10' }, headers: { 'x-forwarded-for': '10.0.0.1' } } as unknown as IncomingMessage;
+  assert.equal(auth.attempt(direct, '123456').ok, true);
+});

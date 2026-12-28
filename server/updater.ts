@@ -150,8 +150,14 @@ export function createUpdateManager(options: UpdaterOptions) {
       const response = await fetchImpl(feedUrl + separator + '_=' + Date.now(), { cache: 'no-store', headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(MANIFEST_TIMEOUT_MS) });
       if (!response.ok) throw Error(response.status === 404 ? 'Belum ada rilis update yang tersedia di feed GitHub Releases (latest.json tidak ditemukan).' : 'Server update merespons HTTP ' + response.status + '.');
       const parsed = parseUpdateManifest(await response.json());
-      manifest = parsed;
       const lastCheckedAt = new Date().toISOString();
+      if (parsed.minVersion && compareVersions(currentVersion, parsed.minVersion) < 0) {
+        manifest = null;
+        pending = null;
+        status = { ...status, status: 'error', latestVersion: parsed.version, notes: parsed.notes, publishedAt: parsed.publishedAt, lastCheckedAt, progress: 0, downloadedBytes: 0, totalBytes: parsed.size ?? 0, error: `Pembaruan ini membutuhkan minimal versi ${parsed.minVersion}. Versi terpasang ${currentVersion}.` };
+        return snapshot();
+      }
+      manifest = parsed;
       if (compareVersions(parsed.version, currentVersion) <= 0) {
         pending = null;
         status = { ...status, status: 'up-to-date', latestVersion: parsed.version, notes: parsed.notes, publishedAt: parsed.publishedAt, lastCheckedAt, progress: 0, downloadedBytes: 0, totalBytes: parsed.size ?? 0, error: undefined };
@@ -193,9 +199,9 @@ export function createUpdateManager(options: UpdaterOptions) {
       if (parsed.size && info.size !== parsed.size) throw Error('Ukuran file update tidak sesuai manifest.');
       if ((await hashFile(part)) !== parsed.sha256) throw Error('Checksum file update tidak cocok.');
       await rename(part, file);
+      await persistReady(parsed);
       pending = { file, manifest: parsed };
       status = { ...status, status: 'ready', latestVersion: parsed.version, notes: parsed.notes, publishedAt: parsed.publishedAt, progress: 100, downloadedBytes: info.size, totalBytes: parsed.size ?? info.size, error: undefined };
-      await persistReady(parsed);
     } catch (error) {
       await rm(part, { force: true }).catch(() => {});
       status = { ...status, status: 'error', error: error instanceof Error ? error.message : 'Download update gagal.' };

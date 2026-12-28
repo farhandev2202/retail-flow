@@ -69,7 +69,7 @@ const sqlDecimal=(v:string|null)=>v===null?'NULL':v;
  * Transport literals are either validated decimals or UTF-8 hex; no raw user SQL. */
 export function createMysqlMinMaxWriter(c:MinMaxConnection):MinMaxWriter{
  function execute(sql:string):Promise<string>{
-  const args=['--no-defaults','--no-login-paths','--protocol=TCP','--host='+c.host,'--port='+c.port,'--user='+c.user,'--database='+c.database,'--connect-timeout=5','--batch','--skip-column-names','--binary-mode','--skip-reconnect','--default-character-set=utf8mb4'];
+  const args=['--no-defaults','--protocol=TCP','--host='+c.host,'--port='+c.port,'--user='+c.user,'--database='+c.database,'--connect-timeout=5','--batch','--skip-column-names','--binary-mode','--skip-reconnect','--default-character-set=utf8mb4'];
   return new Promise((ok,fail)=>{
    const child=execFile(c.cli,args,{env:{...process.env,MYSQL_PWD:c.password},timeout:15000,maxBuffer:64*1024,windowsHide:true},(error,stdout,stderr)=>{
     if(error){fail(Error(describeMysqlFailure(stderr,error,c.cli)));return;}

@@ -6,6 +6,8 @@ import { purchaseUnitPrice, suggestionForUnit, unitOptions,recommendedPurchaseUn
 import type { SelectedOrderItem } from '../utils/workflow';
 import { formatRupiah } from '../utils/format';
 import {SupplierTermPopup} from './SupplierTermsView';
+import {MinMaxEditor} from './MinMaxEditor';
+import {stockLimitCode,type StockLimits} from '../utils/stockLimitEdit';
 import {jakartaDate,validDate} from '../utils/dates';
 import {supplierTerm,termLabel} from '../utils/supplierTerms';
 
@@ -16,12 +18,15 @@ interface CatalogStockViewProps {
   supplierTerms:SupplierTerm[];
   onSaveTerm:(id:string,days:number)=>boolean;
   onBulkDraft: (items: SelectedOrderItem[]) => Promise<boolean>;
+  onMinMaxSaved:(limits:StockLimits)=>void;
   ready:boolean;
   loading:boolean;
   error:string;
 }
 
-export function CatalogStockView({ products, suppliers, orders, supplierTerms,onSaveTerm,onBulkDraft, ready,loading,error }: CatalogStockViewProps) {
+export function CatalogStockView({ products, suppliers, orders, supplierTerms,onSaveTerm,onBulkDraft,onMinMaxSaved, ready,loading,error }: CatalogStockViewProps) {
+  const [editingMinMax,setEditingMinMax]=useState<string|null>(null);
+  const editingProduct=editingMinMax?products.find(p=>p.sku===editingMinMax):undefined;
   const [search, setSearch] = useState('');
   const today=jakartaDate();
   const [from,setFrom]=useState(()=>today.slice(0,8)+'01');
@@ -121,7 +126,7 @@ export function CatalogStockView({ products, suppliers, orders, supplierTerms,on
         </div>
       </div>
 
-      <details className="text-xs text-[#52616E]"><summary className="cursor-pointer">Cara menghitung saran order</summary><p className="mt-1">Stok efektif = stok toko + gudang + sisa PO aktif (termasuk draft). Saran = Max − stok efektif, minimal 0. Satuan awal memakai satuan beli valid dari master; bila kemasan belum cukup satu, pakai satuan dasar. Saran order dalam kemasan utuh: sisa sampai setengah isi kemasan tidak menambah; lebih dari setengah isi kemasan menambah 1. Setengah tepat dibulatkan turun. Contoh 1 dus = 12 pcs: 13 → 1 dus (kurang 1), 18 → 2 dus (lebih 6), 24 → 2 dus (pas). Catat penerimaan pada sistem retail sebelum memesan ulang.</p></details>
+      <details className="text-xs text-[#52616E]"><summary className="cursor-pointer">Cara menghitung saran order</summary><p className="mt-1">Stok efektif = stok toko + gudang + sisa PO aktif (termasuk draft). Saran = Max − stok efektif, minimal 0. Satuan awal selalu memakai satuan beli valid dari master; fallback ke satuan dasar bila kemasan tidak valid. Saran order dalam kemasan utuh: sisa sampai setengah isi kemasan tidak menambah; lebih dari setengah isi kemasan menambah 1. Setengah tepat dibulatkan turun, dan kekurangan positif minimal 1 kemasan. Contoh 1 dus = 12 pcs: 13 → 2 dus (lebih 11), 18 → 2 dus (lebih 6), 24 → 2 dus (pas). Catat penerimaan pada sistem retail sebelum memesan ulang.</p></details>
       {error&&<p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">Koneksi MySQL gagal. {error} Buka kembali halaman katalog atau reload browser untuk mencoba lagi.</p>}
 
       <div className="rounded-lg border border-[#DCE2E7] bg-white">
@@ -187,14 +192,14 @@ export function CatalogStockView({ products, suppliers, orders, supplierTerms,on
                   <td className="px-3 py-2 text-xs">{unitOptions(p).length>1?<select aria-label={'Satuan order '+p.name} value={selectedUnit(p)} onChange={e=>changeUnit(p,e.target.value)} className="min-h-10 w-full rounded-md border border-[#BCC8D1] bg-white px-2">{unitOptions(p).map(u=><option key={u.unit} value={u.unit}>{u.unit}{u.factor>1?' × '+u.factor:''}</option>)}</select>:p.unit}</td>
                   <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums"><span className="font-medium">{price===null?'—':formatRupiah(price)}</span><span className="block text-xs text-[#52616E]">/ {selectedUnit(p)}</span></td>
                   <td className={'px-3 py-2 text-right font-semibold tabular-nums '+(p.stock<=p.minStock?'text-[#9B2C2C]':'')}>{fmt(p.stock)}<span className="block text-[10px] font-normal text-[#52616E]">{p.unit}</span>{p.retail&&<span className="block text-[10px] font-normal text-[#52616E]">Toko {p.retail.shop} · Gdg {p.retail.warehouse}</span>}</td>
-                  <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{fmt(p.minStock)} / {fmt(p.maxStock)}</td>
+                  <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{fmt(p.minStock)} / {fmt(p.maxStock)}<button type="button" aria-label={'Edit Min/Max '+p.name} disabled={!ready||!stockLimitCode(p.sku)||!stockLimitCode(p.unit)} onClick={()=>setEditingMinMax(p.sku)} className="mt-1 block w-full text-xs font-medium text-[#216B57] underline disabled:opacity-50">Edit</button></td>
                   <td className="px-3 py-2 text-right tabular-nums"><span aria-label={'Qty terjual '+p.name}>{sold==null?'—':fmt(sold)}</span><span className="block text-xs text-[#52616E]">{p.unit}</span></td>
                   <td className="px-3 py-2">
                     <input type="number" min={0} step={1} inputMode="numeric" aria-label={'Qty order '+p.name} aria-invalid={bad} value={qty} onChange={e=>{setChosenUnits(prev=>({...prev,[p.id]:selectedUnit(p)}));setQuantities(prev=>({...prev,[p.id]:e.target.value}));}} className={'min-h-10 catalog-qty rounded-md border bg-white px-2 text-right font-medium tabular-nums '+(bad?'border-red-600':'border-[#BCC8D1]')}/>
                     {(reservations.get(p.id)??0)>0&&<span className="mt-0.5 block text-xs text-amber-900">PO aktif: {fmt(reservations.get(p.id)??0)} {p.unit}</span>}
                     {need>0&&<span className="mt-0.5 block text-xs text-[#216B57]">Saran: {fmt(suggestion)} {selectedUnit(p)}{suggestion*factor!==need?' ('+fmt(suggestion*factor)+' '+p.unit+')':''}</span>}
                     {need>0&&suggestion*factor!==need&&suggestion>0&&<span className="block text-xs text-[#52616E]">{suggestion*factor>need?'lebih '+fmt(suggestion*factor-need)+' '+p.unit:'kurang '+fmt(need-suggestion*factor)+' '+p.unit}</span>}
-                    {need>0&&suggestion===0&&<span className="block text-xs text-[#52616E]">Kurang dari 1 kemasan. Pilih satuan dasar atau isi Qty manual.</span>}
+                    {need>0&&suggestion===0&&<span className="block text-xs text-[#52616E]">Qty saran tidak dapat dihitung otomatis. Isi Qty manual.</span>}
                   </td>
                 </tr>;
               })}
@@ -216,6 +221,7 @@ export function CatalogStockView({ products, suppliers, orders, supplierTerms,on
       </div>
       </div>
       {termPopup&&<SupplierTermPopup suppliers={selectedSupplierRows} terms={supplierTerms} enabled={ready} onSave={onSaveTerm} onClose={()=>setTermPopup(false)} onContinue={()=>void createDrafts()}/>}
+      {editingProduct&&<MinMaxEditor key={editingProduct.sku} row={{code:editingProduct.sku,name:editingProduct.name,barcode:editingProduct.barcode,unit:editingProduct.unit,min:editingProduct.minStock,max:editingProduct.maxStock,supplier:editingProduct.retail?.supplierName??null}} suggestion={{min:null,max:null}} enabled={ready} onClose={()=>setEditingMinMax(null)} onSaved={limits=>{if(limits.min===null||limits.max===null)return;onMinMaxSaved(limits);setEditingMinMax(null);}}/>}
     </section>
   );
 }

@@ -4,11 +4,11 @@ import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createWorkspaceStore} from '../server/workspace.ts';
-import {submitRealization,reviewRealization,confirmRealization} from '../server/realization-api.ts';
+import {submitRealization,submitWarehouseRealization,reviewRealization,confirmRealization} from '../server/realization-api.ts';
 import {evaluateSuppliers,realizationComparison} from '../src/utils/supplierEvaluation.ts';
 import {financeSummary} from '../src/utils/financeLedger.ts';
 import {validateWorkspaceTransition} from '../server/workspace-transition.ts';
-import {realizationLineAmount,realizationScanMatch,validateRealizationLines} from '../src/utils/realizationReceipt.ts';
+import {realizationLineAmount,validateRealizationLines} from '../src/utils/realizationReceipt.ts';
 import type {PurchaseOrder,Product} from '../src/types/inventory.ts';
 
 test('package price stays exact through submission, SQLite reopen, approval and backup',()=>{
@@ -35,16 +35,6 @@ test('package price stays exact through submission, SQLite reopen, approval and 
   const backup=createWorkspaceStore(join(dir,'backup.sqlite'));
   try{assert.deepEqual(backup.read().state,db.read().state);}finally{backup.close();}
  }finally{db.close();rmSync(dir,{recursive:true,force:true});}
-});
-
-test('additional barcode scans retain packaging factors and reject ambiguity',()=>{
- const p:Product={id:'b',name:'Tambahan',sku:'B',barcode:'BASE-B',unit:'PCS',buyPrice:0,stock:0,minStock:0,maxStock:10,defaultSupplierId:'s',category:'Snack',purchaseUnits:[{unit:'BOX',factor:12,barcode:'BOX-B'}]};
- assert.equal(realizationScanMatch([p],'BOX-B')?.factor,12);
- assert.equal(realizationScanMatch([p],'BASE-B')?.factor,1);
- assert.equal(realizationScanMatch([p],'B')?.factor,1);
- assert.equal(realizationScanMatch([p],'Tambahan'),undefined);
- assert.throws(()=>realizationScanMatch([p,{...p,id:'other'}],'BOX-B'),/ambigu/);
- assert.throws(()=>realizationScanMatch([{...p,purchaseUnits:[{unit:'BOX',factor:1.5,barcode:'BOX-B'}]}],'BOX-B'),/Konversi/);
 });
 
 test('warehouse check, admin addition, gudang confirmation and invoice history survive reopen',()=>{
@@ -117,6 +107,27 @@ test('warehouse check, admin addition, gudang confirmation and invoice history s
  }finally{db.close();rmSync(dir,{recursive:true,force:true});}
 });
 
+test('warehouse submission ignores admin finance fields and zero-total realization needs no invoice',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'realization-warehouse-')),file=join(dir,'test.sqlite');
+ const order:PurchaseOrder={id:'p',poNumber:'PO-1',supplierId:'s',supplierName:'Supplier',status:'sent',createdAt:'2026-12-01',expectedDate:'2026-12-02',includeTax:false,notes:'',paymentTermDays:30,items:[{productId:'a',name:'Keju',sku:'a',barcode:'a',unit:'PCS',orderedQty:5,unitPrice:1000}]};
+ const db=createWorkspaceStore(file);
+ try{
+  db.save(0,{products:[],orders:[order],supplierTerms:[{supplierId:'s',days:30}]});
+  const submitted=submitWarehouseRealization(db,{revision:1,poId:'p',checkedBy:'Gudang',deliveryNoteNo:'SJ',invoiceNumber:'F-FAKE',invoiceDate:'2026-12-02',discount:4000,tax:7,lines:[{productId:'a',goodBase:5,damagedBase:0,basePrice:0,reason:'x'}]},[]);
+  assert.equal(submitted.realization.subtotal,5000);
+  assert.equal(submitted.realization.total,5000);
+  assert.equal(submitted.realization.discount,0);
+  assert.equal(submitted.realization.tax,0);
+  assert.equal(submitted.realization.invoiceNumber,'');
+  assert.equal(submitted.realization.invoiceDate,'');
+  reviewRealization(db,{revision:2,poId:'p',decision:'returned',reviewedBy:'Admin',reason:'Kembalikan'},[]);
+  submitWarehouseRealization(db,{revision:3,poId:'p',checkedBy:'Gudang',deliveryNoteNo:'SJ-2',lines:[{productId:'a',goodBase:0,damagedBase:5}]},[]);
+  reviewRealization(db,{revision:4,poId:'p',decision:'approved',reviewedBy:'Admin',reason:'',invoiceNumber:'',invoiceDate:''},[]);
+  const final=db.read().state!.orders[0];
+  assert.equal(final.status,'completed');
+  assert.equal(final.invoices?.length,0);
+ }finally{db.close();rmSync(dir,{recursive:true,force:true});}
+});
 test('admin quantity increase requires gudang confirmation before approval',()=>{
  const dir=mkdtempSync(join(tmpdir(),'realization-increase-')),file=join(dir,'test.sqlite');
  const order:PurchaseOrder={id:'p',poNumber:'PO-1',supplierId:'s',supplierName:'Supplier',status:'sent',createdAt:'2026-12-01',expectedDate:'2026-12-02',includeTax:false,notes:'',paymentTermDays:0,items:[{productId:'a',name:'Keju',sku:'a',barcode:'a',unit:'PCS',orderedQty:50,unitPrice:1000}]};

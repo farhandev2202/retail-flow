@@ -127,7 +127,7 @@ export function detectMysqlCli(bundledBaseDir = process.cwd()): string {
     // Ignore if mysql is not in PATH.
   }
 
-  // 4. Fallback AppServ (note: older MySQL 5.x clients may lack --no-login-paths)
+  // 4. Fallback AppServ
   for (const candidate of ['C:\\Appserv\\mysql\\bin\\mysql.exe', 'D:\\Appserv\\mysql\\bin\\mysql.exe']) {
     if (existsSync(candidate)) return candidate;
   }

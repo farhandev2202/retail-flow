@@ -9,7 +9,7 @@ import { ensureBundledMysqlClient } from './bundled-mysql.ts';
 import { createWorkspaceHandler } from './vite-workspace.ts';
 import { createWarehouseServer } from './warehouse-server.ts';
 import { hasEmbeddedDist, readEmbeddedAsset, readEmbeddedRawAsset } from './static-assets.ts';
-import { isPrivatePath } from './private-paths.ts';
+import { isPathInside, isPrivatePath } from './private-paths.ts';
 import { createUpdateManager } from './updater.ts';
 
 const MIME_TYPES: Record<string, string> = {
@@ -176,7 +176,7 @@ async function start(): Promise<void> {
           }
         }
         const candidate = resolve(distDir, cleanRel || 'index.html');
-        const insideDist = candidate.startsWith(distDir);
+        const insideDist = isPathInside(distDir, candidate);
         let filePath = join(distDir, 'index.html');
 
         if (insideDist && cleanRel) {

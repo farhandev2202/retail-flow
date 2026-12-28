@@ -4,6 +4,14 @@ import {mapRetailMaster, type RetailRow} from './retailSync.ts';
 import type {Product,PurchaseOrder,SupplierTerm,CompanyProfile} from '../types/inventory.ts';
 
 import type {SupplierStockParameters} from './minMaxAnalysis.ts';
+import type {StockLimits} from './stockLimitEdit.ts';
+
+export function applyCatalogLimits(products:Product[],limits:StockLimits):Product[]{
+ if(limits.min===null||limits.max===null)return products;
+ const minStock=Number(limits.min),maxStock=Number(limits.max);
+ if(!Number.isFinite(minStock)||!Number.isFinite(maxStock))return products;
+ return products.map(p=>p.sku===limits.code&&p.unit===limits.unit?{...p,minStock,maxStock}:p);
+}
 
 export function liveCatalog(rows:RetailRow[],at:string){
  const result=mapRetailMaster(rows,at);

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {projectWarehouseOrders,postWarehouseReceipt} from '../server/warehouse-api.ts';
+import {projectWarehouseOrders,projectWarehouseHistory,postWarehouseReceipt} from '../server/warehouse-api.ts';
 const item={productId:'p',sku:'P',barcode:'001',name:'Barang',unit:'BOX',baseUnit:'PCS',unitFactor:12,unitPrice:1200,orderedQty:2,receivingUnits:[{unit:'PCS',factor:1,barcode:'001'},{unit:'BOX',factor:12,barcode:'002'}]};
 const order={id:'o',poNumber:'PO1',supplierId:'s',supplierName:'Supplier',status:'sent',createdAt:'2026-12-16T00:00:00Z',expectedDate:'2026-12-16',includeTax:true,discount:100,taxAmount:50,paymentTermDays:30,notes:'',items:[item]};
 const state={products:[],orders:[order,{...order,id:'d',status:'draft'}],supplierTerms:[{supplierId:'s',days:30}]};
@@ -57,6 +57,15 @@ test('history preserves original receipt and excludes finance fields; correction
  }finally{db.close();rmSync(dir,{recursive:true,force:true})}
 });
 
+test('history uses approved realization quantities and values for realized POs',()=>{
+ const realization={id:'r1',status:'approved',submittedAt:'2026-12-17T01:00:00Z',checkedBy:'Gudang B',deliveryNoteNo:'SJ-R',invoiceNumber:'F-R',invoiceDate:'2026-12-17',original:{items:[{productId:'p',baseQty:24,orderedQty:2,unitPrice:1200}],subtotal:2400,discount:100,tax:50,total:2350},lines:[{productId:'p',goodBase:20,damagedBase:2,expectedBase:24,basePrice:100,priceFactor:12,reason:'Selisih',amount:1833}],subtotal:1833,discount:0,tax:0,total:1833,reviewedBy:'Admin',reviewedAt:'2026-12-17T02:00:00Z',reviewReason:''};
+ const realized={...order,status:'completed',realizations:[realization]};
+ const [history]=projectWarehouseHistory([realized]);
+ assert.equal(history.items[0].goodBase,20);
+ assert.equal(history.items[0].damagedBase,2);
+ assert.equal(history.items[0].goodValue,2000);
+ assert.equal(history.realizations?.[0].deliveryNoteNo,'SJ-R');
+});
 test('receipt reference amounts use PO unit price and exact base conversion',async()=>{
  const {receiptReferenceAmount}=await import('../src/utils/receiptPrices.ts');
  assert.equal(receiptReferenceAmount(item,12),1200);

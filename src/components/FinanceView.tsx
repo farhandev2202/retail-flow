@@ -4,7 +4,7 @@ import {itemBaseUnit,orderBaseQuantity,baseToOrderQuantity} from '../utils/units
 import {quantityText} from '../utils/receivingUnits';
 import {AdjustmentDialog} from './AdjustmentDialog';
 import {invoicePosition,financeSummary,isDisputed,activePayments} from '../utils/financeLedger';
-import { createInvoice, invoiceAvailable, recordPayment, approveVariance } from '../utils/supplierOperations';
+import { createInvoice, invoiceAvailable, recordPayment, approveVariance, expectedInvoiceAmount } from '../utils/supplierOperations';
 import { formatDateID,formatRupiah,orderTotals } from '../utils/format';
 import {supplierTerm,termLabel,validTermDays} from '../utils/supplierTerms';
 const field='min-h-11 w-full rounded-md border border-[#BCC8D1] bg-white px-3 text-sm';
@@ -37,10 +37,8 @@ export function FinanceView({orders,supplierTerms,initialPOId,enabled,onUpdate}:
    const lines=po.items.map(i=>({productId:i.productId,qty:baseToOrderQuantity(i,Number(qty[i.productId]||0)),unitPrice:i.unitPrice})).filter(l=>l.qty>0);
    if(lines.length){
     const gross=lines.reduce((s,l)=>s+l.qty*l.unitPrice,0);
-    const totals=orderTotals(po);
     const prior=(po.invoices??[]).reduce((s,i)=>s+i.lines.reduce((n,l)=>n+l.qty*(po.items.find(x=>x.productId===l.productId)?.unitPrice??0),0),0);
-    const net=(v:number)=>totals.subtotal?Math.round(v/totals.subtotal*totals.total):0;
-    previewExpected=net(prior+gross)-net(prior);
+    previewExpected=expectedInvoiceAmount(po,prior,gross);
    }
   }
  }catch{previewExpected=null;}

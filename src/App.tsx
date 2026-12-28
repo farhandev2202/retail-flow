@@ -35,7 +35,7 @@ import {resolveCompanyProfile,documentHeaderFromProfile,nextPOSequence,formatPON
 import type { POItem, Product, PurchaseOrder, TabView, CompanyProfile, SupplierTerm } from './types/inventory';
 import { groupSelectedOrderItems,overlappingOrders,openOrderIndex,indexedOpenQuantity,recommendedFromOpen } from './utils/workflow';
 import {orderBaseQuantity} from './utils/units';
-import { canCancelOrder, correctReceiptQuantity, canReceiveOrder } from './utils/operations';
+import { canCancelOrder, correctReceiptQuantity, canReceiveOrder, pendingRealizationCount } from './utils/operations';
 import type { SelectedOrderItem } from './utils/workflow';
 import { downloadWorkspace, useWorkspaceDatabase } from './utils/workspaceDatabase';
 import {formatSyncedAt} from './utils/syncFreshness';
@@ -102,6 +102,16 @@ export function App() {
   }, [workspace.mode]);
 
   const waitingCount = orders.filter(canReceiveOrder).length;
+  const pendingRealizations = pendingRealizationCount(orders);
+  const previousPending = useRef(0);
+  useEffect(()=>{
+    if(pendingRealizations>previousPending.current){
+      const t=setTimeout(()=>setToast(`${pendingRealizations} pengajuan realisasi menunggu keputusan Admin.`),0);
+      previousPending.current=pendingRealizations;
+      return ()=>clearTimeout(t);
+    }
+    previousPending.current=pendingRealizations;
+  },[pendingRealizations]);
 
   const handleOpenCreatePO = (productId?: string) => {
     if(!live.ready){setToast('Katalog MySQL belum tersedia.');return;}
@@ -244,12 +254,13 @@ export function App() {
     label: string;
     icon: typeof LayoutDashboard;
     badge?: number;
+    alert?: number;
   }[] = [
     { id: 'dashboard', label: 'Ringkasan', icon: LayoutDashboard },
     { id: 'catalog', label: 'Katalog Barang', icon: Boxes },
     { id: 'minmax', label: 'Analisis Stok', icon: ChartNoAxesCombined },
     { id: 'po', label: 'Purchase Order', icon: FileText },
-    { id: 'warehouse', label: 'Penerimaan', icon: ClipboardCheck, badge: waitingCount },
+    { id: 'warehouse', label: 'Penerimaan', icon: ClipboardCheck, badge: waitingCount, alert: pendingRealizations },
     { id: 'finance', label: 'Keuangan', icon: Wallet },
     { id: 'settings', label: 'Pengaturan', icon: Settings },
   ];
@@ -265,12 +276,13 @@ export function App() {
           </div>
           <span role="status" className={'workspace-state '+(workspace.mode==='ready'?'workspace-state-ready':'workspace-state-pending')}>{workspace.mode==='ready'?'SQLite lokal':workspace.mode==='saving'?'Menyimpan ke SQLite…':'SQLite belum siap'}</span>
           {workspace.mode==='ready'&&workspace.lastSyncedAt>0&&<span role="status" className={'text-xs '+(workspace.stale?'font-medium text-[#7C460C]':'text-[#52616E]')}>{workspace.stale?'Data mungkin tertinggal · ':'Sinkron '}{formatSyncedAt(workspace.lastSyncedAt)}</span>}
-          {adminSession&&<button type="button" onClick={()=>void adminSession.logout()} className="min-h-10 rounded-md border border-[#BCC8D1] bg-white px-3 text-xs font-medium text-[#202D35]">Keluar</button>}
+          {adminSession&&<button type="button" disabled={workspace.mode==='saving'||workspace.mode==='connecting'} title={workspace.mode==='saving'?'Tunggu penyimpanan SQLite selesai.':undefined} onClick={()=>void adminSession.logout()} className="min-h-10 rounded-md border border-[#BCC8D1] bg-white px-3 text-xs font-medium text-[#202D35] disabled:opacity-50">Keluar</button>}
         </div>
         <nav aria-label="Menu utama" className="workspace-nav mx-auto max-w-[1800px] px-3 sm:px-6">
-          {navItems.map(({id,label,icon:Icon,badge}) => <button key={id} type="button" disabled={workspace.mode==='connecting'||workspace.mode==='saving'||validatingPO} aria-current={activeTab===id?'page':undefined} onClick={()=>{navigate(id);if(id==='finance'){setFinancePO(undefined);setFinanceTab('invoices');}}} className={'workspace-nav-item '+(activeTab===id?'workspace-nav-active':'')}><Icon className="h-4 w-4" aria-hidden="true"/>{label}{!!badge&&<span className="text-xs tabular-nums">({badge})</span>}</button>)}
+          {navItems.map(({id,label,icon:Icon,badge,alert}) => <button key={id} type="button" disabled={workspace.mode==='connecting'||workspace.mode==='saving'||validatingPO} aria-current={activeTab===id?'page':undefined} onClick={()=>{navigate(id);if(id==='finance'){setFinancePO(undefined);setFinanceTab('invoices');}}} className={'workspace-nav-item '+(activeTab===id?'workspace-nav-active':'')}><Icon className="h-4 w-4" aria-hidden="true"/>{label}{!!badge&&<span className="text-xs tabular-nums">({badge})</span>}{!!alert&&<span aria-label={`${alert} menunggu keputusan Admin`} className="ml-0.5 inline-flex min-w-5 items-center justify-center rounded-full bg-amber-500 px-1.5 text-[11px] font-bold tabular-nums text-white">{alert}</span>}</button>)}
         </nav>
       </header>
+      {pendingRealizations>0&&<div role="alert" className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-300 bg-amber-50 px-4 py-2.5 text-sm text-amber-950 sm:px-6"><span><strong>{pendingRealizations} pengajuan realisasi</strong> menunggu keputusan Admin.</span><button type="button" onClick={()=>{setWarehouseTab('realization');navigate('warehouse');}} className="min-h-9 rounded-md border border-amber-400 bg-white px-3 text-xs font-semibold text-amber-900">Buka Penerimaan</button></div>}
       {(workspace.mode==='error'||workspace.mode==='conflict')&&<div role="alert" className="mx-auto max-w-[1800px] border-b border-amber-300 bg-amber-50 px-6 py-3 text-sm text-amber-900">Penyimpanan SQLite terhenti. Unduh backup JSON sebelum memuat ulang. <button type="button" onClick={()=>navigate('settings')} className="font-semibold underline">Periksa pengaturan</button></div>}
           <main id="main-content" tabIndex={-1} inert={workspace.mode==='connecting'||validatingPO} className="mx-auto w-full min-w-0 max-w-[1800px] p-3 sm:p-6 lg:p-8">
             {activeTab === 'dashboard' && <div className="mb-4 flex flex-wrap gap-2"><button type="button" aria-pressed={dashboardView==='operations'} onClick={()=>setDashboardView('operations')} className={'workspace-subtab '+(dashboardView==='operations'?'bg-[#216B57] text-white':'border bg-white')}>Ringkasan operasional</button><button type="button" aria-pressed={dashboardView==='retail'} onClick={()=>setDashboardView('retail')} className={'workspace-subtab '+(dashboardView==='retail'?'bg-[#216B57] text-white':'border bg-white')}>Analisis retail</button></div>}
@@ -317,7 +329,7 @@ export function App() {
             {activeTab==='minmax'&&<MinMaxAnalysisView orders={orders} parameters={stockParameters} enabled={workspace.mode==='ready'} onSave={p=>{if(workspace.mode==='ready')setStockParameters(old=>[...old.filter(x=>x.supplierCode!==p.supplierCode),p]);}}/>}
             {activeTab === 'catalog' && (
               <CatalogStockView products={products} suppliers={suppliers} orders={orders} supplierTerms={supplierTerms} onSaveTerm={handleSaveTerm}
-                onBulkDraft={handleBulkDraft} ready={live.ready&&workspace.mode==='ready'}
+                onMinMaxSaved={live.applyStockLimits} onBulkDraft={handleBulkDraft} ready={live.ready&&workspace.mode==='ready'}
                 loading={live.loading} error={live.error}/>
             )}
             {activeTab === 'settings' && <section className="settings-page space-y-4">
